@@ -878,12 +878,9 @@ export class PublishChangesModal extends Modal {
 			);
 			menu.addItem((entry) =>
 				entry
-					.setTitle("Copy publish URL")
+					.setTitle("Show publish URL")
 					.setIcon("copy")
-					.onClick(() => {
-						void navigator.clipboard.writeText(liveUrl);
-						new Notice("Publish URL copied.");
-					}),
+					.onClick(() => this.plugin.showPublishUrl(liveUrl)),
 			);
 		}
 		if (item.remoteSha) {

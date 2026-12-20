@@ -168,6 +168,7 @@ function parseErrorPayload(text: string): { message: string; documentation_url?:
 			};
 		}
 	} catch {
+		// GitHub can return plain text instead of JSON.
 	}
 	return { message: text.slice(0, 300) };
 }

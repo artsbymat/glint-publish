@@ -1,6 +1,6 @@
 import { App, TFile } from "obsidian";
 import { HashCache } from "../utils/cache";
-import { isDotPath, isNotePath } from "../utils/paths";
+import { isDotPath, isInFolder, isNotePath } from "../utils/paths";
 import { gitBlobSha } from "./BlobHash";
 import { LocalFile } from "./DiffEngine";
 import { resolveSelection } from "./SelectionRules";
@@ -25,7 +25,10 @@ export class VaultScanner {
 	) {}
 
 	async scan(remotePaths: ReadonlySet<string>, onProgress?: (progress: ScanProgress) => void): Promise<ScanResult> {
-		const allFiles = this.app.vault.getFiles().filter((file) => !isDotPath(file.path));
+		const { vault } = this.app;
+		const allFiles = vault.getFiles().filter((file) =>
+			!isDotPath(file.path) && !isInFolder(file.path, vault.configDir),
+		);
 		const referenced = collectReferencedPaths(this.app, allFiles);
 		const candidates = allFiles.filter((file) => {
 			if (isNotePath(file.path)) return true;

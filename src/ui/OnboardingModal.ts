@@ -1,4 +1,4 @@
-import { App, Modal, Notice, setIcon } from "obsidian";
+import { App, Modal, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { DEFAULT_PAGE_TITLE, GLINT_APP_INSTALL_URL } from "../constants";
 import { DeviceCodeResponse, DeviceFlowError, pollForAccessToken, startDeviceFlow } from "../auth/DeviceFlowAuth";
@@ -192,10 +192,6 @@ export class OnboardingModal extends Modal {
 		code.createSpan({ cls: "glint-muted", text: "Enter this code on GitHub:" });
 		code.createDiv({ cls: "glint-device-code-value", text: this.device.userCode });
 		const actions = code.createDiv({ cls: "glint-device-actions" });
-		createButton(actions, "Copy code", { icon: "copy" }).addEventListener("click", () => {
-			void navigator.clipboard.writeText(this.device?.userCode ?? "");
-			new Notice("Code copied.");
-		});
 		createButton(actions, "Open GitHub", { cta: true, icon: "external-link" }).addEventListener("click", () => {
 			openExternal(this.device?.verificationUri ?? "https://github.com/login/device");
 		});
@@ -731,6 +727,7 @@ export class OnboardingModal extends Modal {
 				pageTitle: this.pageTitle,
 				baseUrl: this.baseUrl,
 				disableExplicitPublish: this.disableExplicitPublish,
+				configDir: this.app.vault.configDir,
 			});
 			this.setupResult = result;
 			this.setupRows = [
@@ -755,6 +752,7 @@ export class OnboardingModal extends Modal {
 					);
 				}
 			} catch {
+				// Keep the setup values if the updated remote config cannot be loaded.
 			}
 			this.plugin.settings.siteCache = { pageTitle: this.pageTitle, baseUrl: this.baseUrl };
 			await this.plugin.saveSettings();

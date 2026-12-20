@@ -15,10 +15,10 @@ const values = { pageTitle: "My notes", baseUrl: "owner.github.io/notes", explic
 
 describe("glint.config.yaml", () => {
 	it("writes Glint's full default configuration", () => {
-		const yaml = buildConfigYaml(values);
+		const yaml = buildConfigYaml(values, "vault-config");
 		expect(readConfigValues(yaml)).toEqual({
 			...values,
-			ignorePatterns: ["private", "templates", ".obsidian"],
+			ignorePatterns: ["private", "templates", "vault-config"],
 		});
 		const parsed = parseDocument(yaml).toJS() as {
 			configuration: Record<string, unknown>;
@@ -37,7 +37,7 @@ describe("glint.config.yaml", () => {
 			},
 			name: "default",
 		});
-		expect(parsed.configuration.ignorePatterns).toEqual(["private", "templates", ".obsidian"]);
+		expect(parsed.configuration.ignorePatterns).toEqual(["private", "templates", "vault-config"]);
 		expect(parsed.configuration.contentIndex).toEqual({
 			enableSiteMap: true,
 			enableRSS: true,
@@ -153,8 +153,8 @@ describe("setup templates", () => {
 
 describe("ignorePatterns", () => {
 	it("reads the ignore list back from a config", () => {
-		const yaml = buildConfigYaml(values);
-		expect(readConfigValues(yaml)?.ignorePatterns).toEqual(["private", "templates", ".obsidian"]);
+		const yaml = buildConfigYaml(values, "vault-config");
+		expect(readConfigValues(yaml)?.ignorePatterns).toEqual(["private", "templates", "vault-config"]);
 	});
 
 	it("treats a missing list as empty", () => {

@@ -29,12 +29,18 @@ export class FilterModal extends Modal {
 	}
 
 	private folders(): string[] {
-		return this.app.vault
-			.getAllLoadedFiles()
-			.filter((file): file is TFolder => file instanceof TFolder)
-			.map((folder) => normalizeFolder(folder.path))
-			.filter((path): path is string => Boolean(path) && !isDotPath(path))
-			.sort((a, b) => a.localeCompare(b));
+		const { vault } = this.app;
+		const folders: string[] = [];
+		const stack = [vault.getRoot()];
+		while (stack.length > 0) {
+			const parent = stack.pop();
+			for (const child of parent?.children ?? []) {
+				if (!(child instanceof TFolder) || child.path === vault.configDir || isDotPath(child.path)) continue;
+				folders.push(normalizeFolder(child.path));
+				stack.push(child);
+			}
+		}
+		return folders.sort((a, b) => a.localeCompare(b));
 	}
 
 	private render(): void {

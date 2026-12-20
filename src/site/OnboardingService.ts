@@ -25,6 +25,7 @@ export interface SetupRequest {
 	pageTitle: string;
 	baseUrl: string;
 	disableExplicitPublish: boolean;
+	configDir?: string;
 }
 
 export interface SetupResult {
@@ -152,6 +153,7 @@ export class OnboardingService {
 			{ pageTitle: request.pageTitle, baseUrl: request.baseUrl, explicitPublish: false },
 			request.branch,
 			request.contentFolder,
+			request.configDir,
 		)) {
 			if (!remote.repoPaths.has(file.path)) {
 				upserts.push({

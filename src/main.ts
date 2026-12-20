@@ -1,6 +1,7 @@
 import {
 	ConfirmationModal,
 	Menu,
+	Modal,
 	Notice,
 	Platform,
 	Plugin,
@@ -238,14 +239,21 @@ export default class GlintPublishPlugin extends Plugin {
 		window.open(url, "_blank");
 	}
 
-	copyPublishUrl(vaultPath?: string): void {
-		const url = vaultPath ? this.publishUrlFor(vaultPath) : this.getSiteUrl();
+	showPublishUrl(url: string | null | undefined): void {
 		if (!url) {
 			new Notice("No publish URL is available yet.");
 			return;
 		}
-		void navigator.clipboard.writeText(url);
-		new Notice("Publish URL copied.");
+		const modal = new Modal(this.app);
+		modal.setTitle("Publish URL");
+		const input = modal.contentEl.createEl("input", {
+			cls: "glint-input",
+			attr: { type: "text", readonly: "", "aria-label": "Publish URL" },
+		});
+		input.value = url;
+		modal.open();
+		input.focus();
+		input.select();
 	}
 
 	async confirmUseLiveVersion(item: DiffItem): Promise<void> {
@@ -298,7 +306,8 @@ export default class GlintPublishPlugin extends Plugin {
 		if (existing instanceof TFolder) return;
 		try {
 			await this.app.vault.createFolder(folder);
-		} catch {
+		} catch (error) {
+			if (!(this.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) throw error;
 		}
 	}
 
@@ -321,6 +330,7 @@ export default class GlintPublishPlugin extends Plugin {
 			}
 			if (changed) await this.saveSettings();
 		} catch {
+			// Keep the cached settings when refreshing them fails.
 		}
 	}
 
@@ -402,9 +412,9 @@ export default class GlintPublishPlugin extends Plugin {
 					);
 					menu.addItem((item) =>
 						item
-							.setTitle("Copy publish URL")
+							.setTitle("Show publish URL")
 							.setIcon("copy")
-							.onClick(() => this.copyPublishUrl(file.path)),
+							.onClick(() => this.showPublishUrl(this.publishUrlFor(file.path))),
 					);
 				}
 			}),
@@ -446,11 +456,11 @@ export default class GlintPublishPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: "copy-publish-url",
-			name: "Copy publish URL of current file",
+			name: "Show publish URL of current file",
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				const available = Boolean(file && this.isSiteConfigured);
-				if (available && !checking && file) this.copyPublishUrl(file.path);
+				if (available && !checking && file) this.showPublishUrl(this.publishUrlFor(file.path));
 				return available;
 			},
 		});

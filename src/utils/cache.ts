@@ -72,6 +72,7 @@ export class HashCache {
 			const transaction = db.transaction(STORE, "readwrite");
 			transaction.objectStore(STORE).put({ mtime, size, sha }, this.key(path));
 		} catch {
+			// Keep the in-memory entry if IndexedDB is unavailable.
 		}
 	}
 

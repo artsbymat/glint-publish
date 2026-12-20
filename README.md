@@ -24,7 +24,7 @@ Glint Publish keeps the repository as the source of truth. Your vault stays loca
 
 1. Install and enable **Glint Publish** in Obsidian.
 2. Run **Publish changes** from the ribbon, command palette, or status bar.
-3. Sign in with GitHub, then copy the device code and approve the app at `github.com/login/device`.
+3. Sign in with GitHub, then select and copy the device code and approve the app at `github.com/login/device`.
 4. Install the app on the account that will own the site repository. Choose **All repositories** so repositories created later are included; with **Only select repositories**, add the new repository to the installation after creating it.
 5. Choose **Create new repository** or **Use existing repository**. For a new repository, the default is **Root site**, which creates `<owner>.github.io` and serves `https://<owner>.github.io`; choose **Subpath site** to create any other name, which serves `https://<owner>.github.io/<repo>`. GitHub allows only one root Pages site per account.
 6. Review the site title (default `Glint`), base URL, branch, and content folder.
@@ -50,7 +50,7 @@ The dialog shows the commit SHA and the separate GitHub Actions deploy status. I
 
 ### Per-file actions
 
-Row menus and the file menu provide **Open file**, **Open live site**, **Copy publish URL**, **Compare with live**, and **Use live version**. Compare shows a line diff for text files and a side-by-side image comparison for images. **Use live version** overwrites the local file after confirmation and cannot be undone from the dialog.
+Row menus and the file menu provide **Open file**, **Open live site**, **Show publish URL**, **Compare with live**, and **Use live version**. Compare shows a line diff for text files and a side-by-side image comparison for images. **Use live version** overwrites the local file after confirmation and cannot be undone from the dialog.
 
 ## Selection rules
 
@@ -88,6 +88,8 @@ GitHub Pages serves the deployed artifact. The plugin does not run a local previ
 ## Privacy and security
 
 - The plugin talks only to `api.github.com` and GitHub's OAuth endpoints.
+- When you review publishing changes, Glint Publish lists vault paths locally to find notes and linked attachments and compare them with the site. It uploads only the content you approve. The folder picker lists folders locally.
+- Device codes and publish URLs are displayed as selectable text for manual copying.
 - Tokens are read and written through Obsidian SecretStorage. Logging out clears them.
 - The GitHub App requests `actions: read`, `contents: write`, `metadata: read`, `pages: write`, `repository_creation: write`, and `workflows: write`.
 - Published notes are public if the repository or Pages site is public. Review the selection before publishing.
