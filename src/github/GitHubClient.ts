@@ -35,14 +35,18 @@ export class GitHubClient {
 		return this.request<string>(path, { raw: true });
 	}
 
-	private async send<T>(path: string, token: string, options: GitHubRequestOptions): Promise<T> {
+	publicRequest(path: string): Promise<unknown> {
+		return this.send(path, null, {});
+	}
+
+	private async send<T>(path: string, token: string | null, options: GitHubRequestOptions): Promise<T> {
 		const url = path.startsWith("http") ? path : `${GITHUB_API}${path}`;
 		const headers: Record<string, string> = {
 			Accept: options.accept ?? "application/vnd.github+json",
-			Authorization: `Bearer ${token}`,
 			"X-GitHub-Api-Version": "2022-11-28",
 			"User-Agent": "glint-publish-obsidian",
 		};
+		if (token) headers.Authorization = `Bearer ${token}`;
 		let body: string | undefined;
 		if (options.body !== undefined) {
 			headers["Content-Type"] = "application/json";

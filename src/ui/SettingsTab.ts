@@ -8,7 +8,6 @@ import {
 } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { BUILD_SCRIPT_PATH, DEFAULT_PAGE_TITLE, GLINT_APP_SETTINGS_URL, WORKFLOW_PATH } from "../constants";
-import { GLINT_VERSION } from "../site/GlintProject";
 import { normalizeFolder } from "../settings";
 import { normalizeBaseUrl } from "../utils/paths";
 import { FilterModal } from "./FilterModal";
@@ -236,28 +235,29 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 		const repo = { ...this.plugin.settings.repo };
 		try {
 			const build = await this.plugin.siteSettings.inspectBuildVersion(repo);
-			const version = build.configuredVersion ?? build.version;
-			if (!build.canUpgrade) {
-				if (version === GLINT_VERSION) {
-					new Notice(`The build reports Glint ${GLINT_VERSION}.`);
+			const { currentVersion, latestVersion, targetVersion } = build;
+			if (!targetVersion) {
+				if (currentVersion === latestVersion) {
+					new Notice(`The build already uses Glint ${latestVersion}.`);
 					return;
 				}
 				const location = build.configuredVersion ? WORKFLOW_PATH : BUILD_SCRIPT_PATH;
-				new Notice(version
-					? `Detected ${version} in ${location}. Inspect the build in the repository to make version changes.`
+				new Notice(currentVersion
+					? `Detected ${currentVersion} in ${location}. Latest release is ${latestVersion}. Review the build in the repository to make version changes.`
 					: `Check ${WORKFLOW_PATH} for the Glint install command.`);
 				return;
 			}
+			const upgradeScript = targetVersion !== build.version;
 			const modal = new ConfirmationModal(this.app)
-				.setTitle(build.upgradeScript ? `Upgrade Glint to ${GLINT_VERSION}` : "Enable incremental builds")
+				.setTitle(upgradeScript ? `Upgrade Glint to ${targetVersion}` : "Enable incremental builds")
 				.setContent(
 					`${repo.owner}/${repo.name} · ${repo.branch}\n` +
-					(build.upgradeScript ? `${BUILD_SCRIPT_PATH}: ${build.version} → ${GLINT_VERSION}.\n` : "") +
-					`${WORKFLOW_PATH} will restore and save Glint’s incremental build snapshot.`,
+					(upgradeScript ? `${BUILD_SCRIPT_PATH}: ${build.version} → ${targetVersion}.\n` : "") +
+					`${WORKFLOW_PATH} will restore and save incremental snapshots for ${targetVersion}.`,
 				);
 			modal.addButton((button) => button.setButtonText("Commit upgrade").setCta().onClick(async () => {
 				try {
-					const sha = await this.plugin.siteSettings.upgradeBuildVersion(repo, build.remote.baseCommitSha);
+					const sha = await this.plugin.siteSettings.upgradeBuildVersion(repo, build.remote.baseCommitSha, targetVersion);
 					this.plugin.invalidateReviewCache();
 					this.plugin.buildWatcher.watch(repo.owner, repo.name, sha, WORKFLOW_PATH);
 					new Notice(`Glint upgrade committed (${sha.slice(0, 7)}).`);

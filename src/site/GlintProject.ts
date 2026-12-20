@@ -2,8 +2,7 @@ import { isMap, isSeq, parseDocument, stringify, type Document } from "yaml";
 import { BUILD_SCRIPT_PATH, CONFIG_PATH, WORKFLOW_PATH } from "../constants";
 import { isDotPath } from "../utils/paths";
 
-export const GLINT_VERSION = "v0.1.6";
-export const PREVIOUS_GLINT_VERSION = "v0.1.5";
+export const GLINT_VERSION = "v0.1.7";
 
 function explicitPublishPath(document: Document): (string | number)[] | null {
 	const plugins = document.get("plugins", true);
@@ -197,9 +196,9 @@ trap 'rm -rf "$work"' EXIT
 `;
 }
 
-export function buildDeployWorkflow(branch: string, contentFolder: string, incremental = true): string {
+export function buildDeployWorkflow(branch: string, contentFolder: string, incremental = true, version = GLINT_VERSION): string {
 	const cacheDir = ".glint-cache";
-	const cachePrefix = `glint-${GLINT_VERSION}-\${{ runner.os }}-\${{ runner.arch }}-\${{ github.ref_name }}-`;
+	const cachePrefix = `glint-${version}-\${{ runner.os }}-\${{ runner.arch }}-\${{ github.ref_name }}-`;
 	const restore = incremental ? `
           fetch-depth: 0
       - name: Restore Glint snapshot

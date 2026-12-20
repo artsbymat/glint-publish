@@ -72,7 +72,7 @@ If an existing repository enables the `explicit-publish` plugin, Glint hides not
 `glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. Branch and content folder stay local to the vault. Changing the repository, branch, or content folder without running setup does not modify the remote repository.
 
 
-New sites pin Glint **v0.1.6**. Open **Settings → Glint Publish → Check for upgrade** to review an upgrade for an existing site that uses the standard v0.1.5 script and workflow. The approved upgrade enables incremental builds in the workflow and updates the script if it still pins v0.1.5. Standard v0.1.6 sites can use the same action to enable incremental builds. For customized builds, the settings action shows the detected version and where to look in the repository.
+New sites pin Glint **v0.1.7**. Open **Settings → Glint Publish → Check for upgrade** to look up the latest stable Glint release on GitHub. For standard builds, review the proposed changes and select **Commit upgrade** to update the build script and versioned workflow cache together. The commit triggers deployment on the configured branch. The same action can enable incremental builds for older standard workflows. For customized builds, the settings action shows the detected version and where to review it in the repository.
 
 ## Hosting model
 

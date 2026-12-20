@@ -3,7 +3,7 @@ import { BUILD_SCRIPT_PATH, CONFIG_PATH, CONFIG_COMMIT_MESSAGE, WORKFLOW_PATH } 
 import { commitFiles } from "../publish/Publisher";
 import { fetchRemoteContent, readBlobText } from "./RemoteTree";
 import {
-	buildDeployWorkflow, buildSiteScript, GLINT_VERSION, PREVIOUS_GLINT_VERSION,
+	buildDeployWorkflow, buildSiteScript,
 	readConfigValues, updateConfigText,
 } from "./GlintProject";
 import { RepoSettings } from "../settings";
@@ -44,27 +44,36 @@ export class SiteSettingsService {
 	}
 
 	async inspectBuildVersion(repo: RepoSettings) {
-		const remote = await fetchRemoteContent(this.api, repo.owner, repo.name, repo.branch, repo.contentFolder);
+		const [remote, latestVersion] = await Promise.all([
+			fetchRemoteContent(this.api, repo.owner, repo.name, repo.branch, repo.contentFolder),
+			this.api.getLatestGlintVersion(),
+		]);
 		const [script, workflow] = await Promise.all([BUILD_SCRIPT_PATH, WORKFLOW_PATH].map(async (path) => {
 			const sha = remote.buildFiles.get(path);
 			return sha ? readBlobText(await this.api.getBlob(repo.owner, repo.name, sha)) : "";
 		}));
 		const version = script?.match(/GLINT_VERSION:-([^}]+)}/)?.[1];
-		const upgradeScript = script === buildSiteScript(PREVIOUS_GLINT_VERSION);
-		const upgradeWorkflow = workflow === buildDeployWorkflow(repo.branch, repo.contentFolder, false) &&
-			(upgradeScript || script === buildSiteScript());
 		const configuredVersion = workflow?.match(/^\s+GLINT_VERSION:\s*["']?(v[\d.]+)["']?\s*$/m)?.[1];
-		return { remote, version, configuredVersion, canUpgrade: upgradeWorkflow, upgradeScript };
+		const standardScript = version && /^v\d+\.\d+\.\d+$/.test(version) && script === buildSiteScript(version);
+		const incremental = workflow === buildDeployWorkflow(repo.branch, repo.contentFolder, true, version);
+		const legacy = workflow === buildDeployWorkflow(repo.branch, repo.contentFolder, false);
+		const currentVersion = configuredVersion ?? version;
+		const newerRelease = !!version && latestVersion.localeCompare(version, "en", { numeric: true }) > 0;
+		const targetVersion = standardScript && (incremental || legacy)
+			? (newerRelease ? latestVersion : legacy ? version : undefined)
+			: undefined;
+		return { remote, version, configuredVersion, currentVersion, latestVersion, targetVersion };
 	}
 
-	async upgradeBuildVersion(repo: RepoSettings, reviewedCommit: string): Promise<string> {
-		const { remote, canUpgrade, upgradeScript } = await this.inspectBuildVersion(repo);
-		if (remote.baseCommitSha !== reviewedCommit || !canUpgrade) {
-			throw new Error("The build configuration changed. Check the Glint version again.");
+	async upgradeBuildVersion(repo: RepoSettings, reviewedCommit: string, reviewedVersion: string): Promise<string> {
+		const { remote, version, targetVersion } = await this.inspectBuildVersion(repo);
+		if (remote.baseCommitSha !== reviewedCommit || targetVersion !== reviewedVersion) {
+			throw new Error("The build configuration or latest release changed. Check for upgrades again.");
 		}
+		const upgradeScript = targetVersion !== version;
 		const upserts = [{
 			repoPath: WORKFLOW_PATH,
-			bytes: new TextEncoder().encode(buildDeployWorkflow(repo.branch, repo.contentFolder)),
+			bytes: new TextEncoder().encode(buildDeployWorkflow(repo.branch, repo.contentFolder, true, targetVersion)),
 		}];
 		const result = await commitFiles(this.api, {
 			owner: repo.owner,
@@ -72,10 +81,10 @@ export class SiteSettingsService {
 			branch: repo.branch,
 			baseCommitSha: remote.baseCommitSha,
 			baseTreeSha: remote.baseTreeSha,
-			message: upgradeScript ? `Upgrade Glint to ${GLINT_VERSION} with incremental builds` : "Enable incremental Glint builds",
+			message: upgradeScript ? `Upgrade Glint to ${targetVersion}` : "Enable incremental Glint builds",
 			upserts: upgradeScript ? [...upserts, {
 				repoPath: BUILD_SCRIPT_PATH,
-				bytes: new TextEncoder().encode(buildSiteScript()),
+				bytes: new TextEncoder().encode(buildSiteScript(targetVersion)),
 				executable: true,
 			}] : upserts,
 			deletions: [],

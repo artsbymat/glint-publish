@@ -101,6 +101,23 @@ export interface CreateTreeEntry {
 export class GitHubApi {
 	constructor(readonly client: GitHubClient) {}
 
+	async getLatestGlintVersion(): Promise<string> {
+		const release = await this.client.publicRequest("/repos/artsbymat/glint/releases/latest");
+		if (typeof release !== "object" || release === null ||
+			!("tag_name" in release) || typeof release.tag_name !== "string" ||
+			!/^v\d+\.\d+\.\d+$/.test(release.tag_name) ||
+			!("assets" in release) || !Array.isArray(release.assets)) {
+			throw new Error("GitHub returned an invalid Glint release.");
+		}
+		const tag = release.tag_name;
+		const assets = new Set(release.assets.map((asset: unknown) =>
+			typeof asset === "object" && asset !== null && "name" in asset ? asset.name : undefined));
+		if (!assets.has(`glint-${tag}-x86_64-unknown-linux-musl.tar.gz`) || !assets.has("SHA256SUMS")) {
+			throw new Error(`Glint ${tag} is missing the Linux archive or checksums required for deployment.`);
+		}
+		return tag;
+	}
+
 	async getUser(): Promise<GitHubUser> {
 		return this.client.request<GitHubUser>("/user");
 	}
