@@ -26,7 +26,7 @@ export interface LoadedConfigValues extends GlintConfigValues {
 	ignorePatterns: string[];
 }
 
-function defaultConfig(values: GlintConfigValues): object {
+function defaultConfig(values: GlintConfigValues, configDir?: string): object {
 	return {
 		configuration: {
 			pageTitle: values.pageTitle,
@@ -36,7 +36,7 @@ function defaultConfig(values: GlintConfigValues): object {
 			analytics: { provider: "plausible" },
 			locale: "en-US",
 			baseUrl: values.baseUrl,
-			ignorePatterns: ["private", "templates", ".obsidian"],
+			ignorePatterns: ["private", "templates", ...(configDir ? [configDir] : [])],
 			theme: {
 				fontOrigin: "googleFonts",
 				cdnCaching: true,
@@ -109,8 +109,8 @@ function defaultConfig(values: GlintConfigValues): object {
 	};
 }
 
-export function buildConfigYaml(values: GlintConfigValues): string {
-	return stringify(defaultConfig(values), { lineWidth: 0 });
+export function buildConfigYaml(values: GlintConfigValues, configDir?: string): string {
+	return stringify(defaultConfig(values, configDir), { lineWidth: 0 });
 }
 
 export function readConfigValues(text: string): LoadedConfigValues | null {
@@ -283,9 +283,10 @@ export function setupFiles(
 	values: GlintConfigValues,
 	branch: string,
 	contentFolder: string,
+	configDir?: string,
 ): SetupFile[] {
 	return [
-		{ path: CONFIG_PATH, content: buildConfigYaml(values) },
+		{ path: CONFIG_PATH, content: buildConfigYaml(values, configDir) },
 		{ path: BUILD_SCRIPT_PATH, content: buildSiteScript() },
 		{ path: WORKFLOW_PATH, content: buildDeployWorkflow(branch, contentFolder) },
 		{ path: ".gitignore", content: buildGitignore() },
