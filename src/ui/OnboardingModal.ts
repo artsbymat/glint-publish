@@ -698,14 +698,9 @@ export class OnboardingModal extends Modal {
 				this.error = "";
 				this.setupRows = [{ label: "Creating the repository", state: "active" }];
 				this.render();
-				const created = await this.plugin.onboarding.createRepository(this.repoName, this.isPrivate);
-				this.createdRepo = created.repo;
-				repo = created.repo;
-				this.branch = created.repo.default_branch || "main";
-				this.setupRows = [
-					{ label: "Created repository", state: "done" },
-					this.pagesRow(created.pages.enabled),
-				];
+				repo = await this.plugin.onboarding.createRepository(this.repoName, this.isPrivate);
+				this.createdRepo = repo;
+				this.branch = repo.default_branch || "main";
 			} catch (error) {
 				this.error = error instanceof Error ? error.message : String(error);
 				this.busy = false;

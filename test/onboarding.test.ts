@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { GitHubApi, GitHubPages, GitHubRepo } from "../src/github/GitHubApi";
+import { GitHubClient } from "../src/github/GitHubClient";
 import { GitHubError } from "../src/github/GitHubError";
 import { commitFiles } from "../src/publish/Publisher";
 import { OnboardingService } from "../src/site/OnboardingService";
@@ -120,53 +121,23 @@ describe("ensurePages", () => {
 });
 
 describe("repository creation", () => {
-	it("points GitHub Pages at GitHub Actions when the repository is created", async () => {
-		const api = apiStub({
-			createRepo: vi.fn().mockResolvedValue(repo()),
-			listWorkflowRuns: vi.fn().mockResolvedValue([]),
+	it("creates an empty GitHub repository without auto-initializing a README", async () => {
+		const request = vi.fn().mockResolvedValue(repo());
+		const api = new GitHubApi({ request } as unknown as GitHubClient);
+
+		await expect(service(api).createRepository("notes", false)).resolves.toEqual(repo());
+		expect(request).toHaveBeenCalledExactlyOnceWith("/user/repos", {
+			method: "POST",
+			body: expect.objectContaining({ auto_init: false }),
 		});
-
-		const created = await service(api).createRepository("notes", false);
-
-		expect(created.repo).toEqual(repo());
-		expect(api.enablePages).toHaveBeenCalledWith("owner", "notes");
-		expect(created.pages).toEqual({ enabled: true, url: "https://owner.github.io/repo" });
 	});
 
-	it("waits for the auto-init legacy Pages build before returning", async () => {
-		let legacyDone = false;
-		const api = apiStub({
-			createRepo: vi.fn().mockResolvedValue(repo()),
-			listWorkflowRuns: vi.fn(async () => {
-				if (legacyDone) return [];
-				legacyDone = true;
-				return [
-					{
-						id: 1,
-						path: "dynamic/pages/pages-build-deployment",
-						status: "queued",
-						conclusion: null,
-						html_url: "https://github.com/owner/notes/actions/runs/1",
-					},
-				];
-			}),
-		});
+	it("leaves Pages configuration until setup", async () => {
+		const api = apiStub({ createRepo: vi.fn().mockResolvedValue(repo()) });
 
-		const created = await service(api).createRepository("notes", false);
-
-		expect(created.pages.enabled).toBe(true);
-		expect(vi.mocked(api.listWorkflowRuns).mock.calls.length).toBeGreaterThanOrEqual(2);
-	});
-
-	it("does not fail setup when the Actions API is unavailable", async () => {
-		const api = apiStub({
-			createRepo: vi.fn().mockResolvedValue(repo()),
-			listWorkflowRuns: vi.fn().mockRejectedValue(new GitHubError(403, "Resource not accessible")),
-		});
-
-		const created = await service(api).createRepository("notes", false);
-
-		expect(created.pages.enabled).toBe(true);
+		await expect(service(api).createRepository("notes", false)).resolves.toEqual(repo());
+		expect(api.getPages).not.toHaveBeenCalled();
+		expect(api.listWorkflowRuns).not.toHaveBeenCalled();
 	});
 
 	it("adopts the repository a previous wizard run already created", async () => {
@@ -177,8 +148,8 @@ describe("repository creation", () => {
 
 		const created = await service(api).createRepository("notes", false);
 
-		expect(created.repo).toEqual(repo());
-		expect(api.enablePages).toHaveBeenCalledWith("owner", "notes");
+		expect(created).toEqual(repo());
+		expect(api.enablePages).not.toHaveBeenCalled();
 	});
 
 	it("keeps the original error when the 422 is not a name clash", async () => {
@@ -192,6 +163,63 @@ describe("repository creation", () => {
 });
 
 describe("setup", () => {
+	const request = {
+		repo: repo(),
+		branch: "main",
+		contentFolder: "content",
+		pageTitle: "Notes",
+		baseUrl: "owner.github.io/notes",
+		disableExplicitPublish: false,
+	};
+
+	it("initializes an empty repository without publishing, then pushes the Glint workflow", async () => {
+		const steps: string[] = [];
+		const api = apiStub({
+			hasBranches: vi.fn().mockResolvedValue(false),
+			enablePages: vi.fn(async () => {
+				steps.push("pages");
+				if (steps.length === 1) throw new GitHubError(422, "Repository is empty");
+				return { build_type: "workflow", html_url: "https://owner.github.io/notes" };
+			}),
+			createFile: vi.fn(async () => { steps.push("initialize"); }),
+		});
+		const remote = remoteContent();
+		remote.repoPaths.add(".gitignore");
+		vi.mocked(fetchRemoteContent)
+			.mockRejectedValueOnce(new GitHubError(404, "Branch not found"))
+			.mockResolvedValueOnce(remote);
+		vi.mocked(commitFiles).mockImplementationOnce(async (_api, commit) => {
+			steps.push(commit.message);
+			expect(commit.upserts.map((file) => file.repoPath)).toEqual([
+				"glint.config.yaml", "scripts/build-site.sh", ".github/workflows/deploy.yml", "content/index.md",
+			]);
+			return { commitSha: "setup", uploaded: 4, deleted: 0 };
+		});
+
+		const result = await service(api).setup(request);
+
+		expect(api.createFile).toHaveBeenCalledExactlyOnceWith(
+			"owner", "notes", ".gitignore", "Initialize Glint repository", expect.any(String),
+		);
+		expect(api.listWorkflowRuns).not.toHaveBeenCalled();
+		expect(steps).toEqual(["pages", "initialize", "pages", "Set up Glint project"]);
+		expect(result.commitSha).toBe("setup");
+		expect(result.pagesEnabled).toBe(true);
+	});
+
+	it("does not initialize an existing repository when the requested branch is missing", async () => {
+		const api = apiStub({
+			hasBranches: vi.fn().mockResolvedValue(true),
+			createFile: vi.fn(),
+		});
+		vi.mocked(fetchRemoteContent).mockRejectedValueOnce(new GitHubError(404, "Branch not found"));
+
+		await expect(service(api).setup(request)).rejects.toThrow("Branch not found");
+
+		expect(api.createFile).not.toHaveBeenCalled();
+		expect(api.getPages).not.toHaveBeenCalled();
+	});
+
 	it("configures Pages before the commit that triggers the first deploy", async () => {
 		const calls: string[] = [];
 		const api = apiStub({

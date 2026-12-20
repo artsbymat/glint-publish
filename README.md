@@ -28,7 +28,7 @@ Glint Publish keeps the repository as the source of truth. Your vault stays loca
 4. Install the app on the account that will own the site repository. Choose **All repositories** so repositories created later are included; with **Only select repositories**, add the new repository to the installation after creating it.
 5. Choose **Create new repository** or **Use existing repository**. For a new repository, the default is **Root site**, which creates `<owner>.github.io` and serves `https://<owner>.github.io`; choose **Subpath site** to create any other name, which serves `https://<owner>.github.io/<repo>`. GitHub allows only one root Pages site per account.
 6. Review the site title (default `Glint`), base URL, branch, and content folder.
-7. Finish setup. The repository is created first and its GitHub Pages site is pointed at the GitHub Actions build type (an existing branch-based site is switched over). The plugin then commits the Glint configuration, build script, deploy workflow, and a placeholder note when the content folder is empty, so the first deploy can run.
+7. Finish setup. The plugin creates an empty repository and initializes its default branch with the Glint `.gitignore`. It configures Pages to use GitHub Actions before committing the Glint configuration, build script, deploy workflow, and a placeholder note. The **Set up Glint project** commit triggers the first Glint deploy. Setup switches existing branch-based Pages sites to GitHub Actions.
 
 If Pages cannot be configured automatically, enable it manually in **Repository settings → Pages** and choose **GitHub Actions** as the source.
 

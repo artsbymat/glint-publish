@@ -1,8 +1,9 @@
 import { GitHubApi, GitHubInstallation, GitHubRepo } from "../github/GitHubApi";
 import { CONFIG_PATH, BUILD_SCRIPT_PATH } from "../constants";
+import { bytesToBase64 } from "../utils/format";
 import { commitFiles, PublishUpsert } from "../publish/Publisher";
 import {
-	buildConfigYaml,
+	buildGitignore,
 	buildPlaceholderIndex,
 	readConfigValues,
 	setupFiles,
@@ -32,11 +33,6 @@ export interface SetupResult {
 	pagesEnabled: boolean;
 	pagesUrl?: string;
 	warnings: string[];
-}
-
-export interface CreateRepositoryResult {
-	repo: GitHubRepo;
-	pages: PagesResult;
 }
 
 export interface InstallationCheck {
@@ -73,21 +69,15 @@ export class OnboardingService {
 		return [...repos.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
 	}
 
-	async createRepository(name: string, isPrivate: boolean): Promise<CreateRepositoryResult> {
-		let repo: GitHubRepo;
+	async createRepository(name: string, isPrivate: boolean): Promise<GitHubRepo> {
 		try {
-			repo = await this.api.createRepo(name, isPrivate);
+			return await this.api.createRepo(name, isPrivate);
 		} catch (error) {
 			if (errorStatus(error) !== 422) throw error;
 			const existing = await this.findOwnRepo(name);
 			if (!existing) throw error;
-			repo = existing;
+			return existing;
 		}
-		const pages = await this.ensurePages(repo.owner.login, repo.name);
-		if (pages.enabled) {
-			await this.settleLegacyBuilds(repo.owner.login, repo.name, PAGES_BUILD_SETTLE_MS);
-		}
-		return { repo, pages };
 	}
 
 	private async findOwnRepo(name: string): Promise<GitHubRepo | null> {
@@ -99,16 +89,40 @@ export class OnboardingService {
 		}
 	}
 
+	private async prepareRepository(request: SetupRequest) {
+		const { repo, branch, contentFolder } = request;
+		const owner = repo.owner.login;
+		const readRemote = () => fetchRemoteContent(this.api, owner, repo.name, branch, contentFolder);
+		try {
+			return { remote: await readRemote(), initialized: false };
+		} catch (error) {
+			const status = errorStatus(error);
+			if ((status !== 404 && status !== 409) || branch !== repo.default_branch ||
+				await this.api.hasBranches(owner, repo.name)) {
+				throw error;
+			}
+		}
+		const pages = await this.ensurePages(owner, repo.name);
+		try {
+			await this.api.createFile(
+				owner,
+				repo.name,
+				".gitignore",
+				"Initialize Glint repository",
+				bytesToBase64(new TextEncoder().encode(buildGitignore())),
+			);
+		} catch (error) {
+			const status = errorStatus(error);
+			if (status !== 409 && status !== 422) throw error;
+			return { remote: await readRemote(), initialized: false, pages };
+		}
+		return { remote: await readRemote(), initialized: true, pages };
+	}
+
 	async setup(request: SetupRequest): Promise<SetupResult> {
 		const owner = request.repo.owner.login;
 		const name = request.repo.name;
-		const remote = await fetchRemoteContent(
-			this.api,
-			owner,
-			name,
-			request.branch,
-			request.contentFolder,
-		);
+		const { remote, initialized, pages: earlyPages } = await this.prepareRepository(request);
 		const warnings: string[] = [];
 		const existingConfig = remote.config ? readConfigValues(remote.config.text) : null;
 		if (remote.config && !existingConfig) {
@@ -121,17 +135,9 @@ export class OnboardingService {
 		}
 
 		const upserts: PublishUpsert[] = [];
-		const createdFiles: string[] = [];
+		const createdFiles: string[] = initialized ? [".gitignore"] : [];
 
-		if (!remote.config) {
-			upserts.push({
-				repoPath: CONFIG_PATH,
-				bytes: new TextEncoder().encode(
-					buildConfigYaml({ pageTitle: request.pageTitle, baseUrl: request.baseUrl, explicitPublish: false }),
-				),
-			});
-			createdFiles.push(CONFIG_PATH);
-		} else if (existingConfig?.explicitPublish && request.disableExplicitPublish) {
+		if (remote.config && existingConfig?.explicitPublish && request.disableExplicitPublish) {
 			upserts.push({
 				repoPath: CONFIG_PATH,
 				bytes: new TextEncoder().encode(
@@ -168,7 +174,7 @@ export class OnboardingService {
 			createdFiles.push(`${request.contentFolder}/index.md`);
 		}
 
-		const pages = await this.ensurePages(owner, name);
+		const pages = earlyPages?.enabled ? earlyPages : await this.ensurePages(owner, name);
 		if (pages.enabled && pages.switched) {
 			await this.settleLegacyBuilds(owner, name, PAGES_BUILD_SETTLE_MS);
 		}

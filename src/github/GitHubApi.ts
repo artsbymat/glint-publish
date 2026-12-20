@@ -132,7 +132,7 @@ export class GitHubApi {
 				name,
 				private: isPrivate,
 				description: description ?? "Glint site published from Obsidian",
-				auto_init: true,
+				auto_init: false,
 			},
 		});
 	}
@@ -145,6 +145,21 @@ export class GitHubApi {
 		return this.client.request<GitHubBranch>(
 			`/repos/${owner}/${repo}/branches/${encodeURIComponent(branch)}`,
 		);
+	}
+
+	async hasBranches(owner: string, repo: string): Promise<boolean> {
+		const branches = await this.client.request<Array<{ name: string }>>(
+			`/repos/${owner}/${repo}/branches?per_page=1`,
+		);
+		return branches.length > 0;
+	}
+
+	async createFile(owner: string, repo: string, path: string, message: string, content: string): Promise<void> {
+		const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+		await this.client.request(`/repos/${owner}/${repo}/contents/${encodedPath}`, {
+			method: "PUT",
+			body: { message, content },
+		});
 	}
 
 	async getTree(owner: string, repo: string, sha: string): Promise<GitHubTree> {
