@@ -114,14 +114,14 @@ Source layout:
 
 ## Releasing
 
-Push a tag that matches `manifest.json`:
+After updating the version in `manifest.json`, push the release tag:
 
 ```bash
-git tag 0.1.0
-git push origin 0.1.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
-The release workflow creates a draft GitHub release with `main.js`, `manifest.json`, and `styles.css`.
+The workflow publishes a GitHub release with `main.js`, `manifest.json`, and `styles.css`. It uses the unprefixed version for the release tag so Obsidian can find it.
 
 ## License
 

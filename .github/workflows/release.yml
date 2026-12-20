@@ -29,7 +29,7 @@ jobs:
           test -f main.js
           test -f manifest.json
           test -f styles.css
-          test "$(node -p "require('./manifest.json').version")" = "$tag"
+          test "$(node -p "require('./manifest.json').version")" = "${tag#v}"
           test "$(node -p "require('./manifest.json').id")" = "glint-publish"
 
       - name: Create release
@@ -37,8 +37,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="${GITHUB_REF#refs/tags/}"
-          gh release create "$tag" \
+          gh release create "${tag#v}" \
             --title="$tag" \
             --generate-notes \
-            --draft \
+            --target "$GITHUB_SHA" \
             main.js manifest.json styles.css

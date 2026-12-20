@@ -1,6 +1,6 @@
 {
 	"name": "glint-publish",
-	"version": "0.1.0",
+	"version": "1.0.0",
 	"description": "Publish selected notes to a Glint site hosted on GitHub Pages.",
 	"type": "module",
 	"main": "main.js",
