@@ -360,6 +360,11 @@
 	font-size: var(--font-ui-small);
 }
 
+.glint-section-actions {
+	display: flex;
+	gap: var(--size-2-2, 4px);
+}
+
 .glint-section-count {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -377,6 +382,7 @@
 	align-items: center;
 	gap: var(--size-2-2, 4px);
 	padding: var(--size-2-1, 2px) var(--size-4-2, 8px);
+	padding-left: var(--glint-row-indent, 8px);
 }
 
 .glint-tree-row:hover {
@@ -1403,21 +1409,149 @@
 
 
 @media (width <= 600px) {
-	.glint-publish-modal .modal-content,
-	.glint-onboarding-modal .modal-content {
-		padding: 0;
+	.glint-publish-modal,
+	.glint-onboarding-modal,
+	.glint-filter-modal,
+	.glint-compare-modal,
+	.glint-review-modal,
+	.glint-confirm-modal,
+	.glint-settings-row,
+	.glint-settings-list-row {
+		overflow-wrap: anywhere;
 	}
 
+	.glint-review-toolbar,
+	.glint-review-counts,
+	.glint-tabs,
+	.glint-progress-row,
+	.glint-setup-row {
+		flex-wrap: wrap;
+	}
+
+	.glint-review-modal .modal-content {
+		overflow-y: auto;
+	}
+
+	.glint-review-list {
+		flex: 0 0 auto;
+		overflow: visible;
+	}
+
+	.glint-tree-row {
+		min-height: 44px;
+		padding-left: min(var(--glint-row-indent, 8px), 32px);
+	}
+
+	.glint-file-row {
+		flex-wrap: wrap;
+	}
+
+	.glint-file-label {
+		flex: 1 1 calc(100% - 64px);
+		flex-direction: column;
+	}
+
+	.glint-row-name,
+	.glint-row-path,
+	.glint-row-reason,
+	.glint-folder-name,
+	.glint-progress-state {
+		max-width: 100%;
+		white-space: normal;
+	}
+
+	.glint-row-actions {
+		flex-wrap: wrap;
+		justify-content: flex-end;
+	}
+
+	.glint-diff-number {
+		flex-basis: 30px;
+	}
+
+	.glint-site-config {
+		min-width: 0;
+	}
+
+	.glint-settings-row,
+	.glint-settings-list-row {
+		flex-direction: column;
+		align-items: stretch;
+		gap: var(--size-4-2, 8px);
+	}
+
+	.glint-settings-row .setting-item-control,
+	.glint-settings-list-row .setting-item-control {
+		min-width: 0;
+		justify-content: flex-start;
+		flex-wrap: wrap;
+	}
+
+	.glint-onboarding-modal,
 	.glint-publish-modal {
-		max-height: 92vh;
+		box-sizing: border-box;
+		width: min(400px, calc(100% - 24px));
+		height: auto;
+		max-height: 85dvh;
+		min-height: 0;
+		padding: 12px;
+	}
+
+	.glint-onboarding-modal .modal-title,
+	.glint-publish-modal .modal-title {
+		padding-inline: 36px;
+	}
+
+	.glint-onboarding-modal .modal-content,
+	.glint-publish-modal .modal-content {
+		box-sizing: border-box;
+		margin: 0;
+		gap: var(--size-4-2, 8px);
+		padding: 8px 16px 16px;
+	}
+
+	.glint-publish-target {
+		display: block;
+		min-width: 0;
+	}
+
+	.glint-publish-target .glint-muted {
+		display: block;
+		font-size: var(--font-ui-smaller);
+	}
+
+	.glint-publish-target .glint-repo-separator {
+		display: none;
+	}
+
+	.glint-header-actions {
+		flex: 0 0 auto;
 	}
 
 	.glint-publish-body {
+		flex: 0 0 auto;
 		max-height: none;
+		overflow: visible;
+		padding-right: 0;
+	}
+
+	.glint-section-header {
+		flex-wrap: wrap;
+	}
+
+	.glint-section-actions {
+		flex: 1 0 100%;
+		justify-content: flex-end;
+		flex-wrap: wrap;
 	}
 
 	.glint-toolbar {
 		align-items: stretch;
+	}
+
+	.glint-publish-header,
+	.glint-publish-modal .glint-toolbar {
+		flex-shrink: 0;
 	}
 
 	.glint-search {
@@ -1430,8 +1564,20 @@
 
 	.glint-button,
 	.glint-icon-button,
-	.glint-tab {
+	.glint-tab,
+	.glint-text-button,
+	.glint-chip-remove,
+	.glint-input {
 		min-height: 44px;
+		max-width: 100%;
+	}
+
+	.glint-button,
+	.glint-tab,
+	.glint-text-button {
+		height: auto;
+		white-space: normal;
+		text-align: center;
 	}
 
 	.glint-icon-button {
@@ -1474,9 +1620,96 @@
 	.glint-publish-footer,
 	.glint-dialog-footer,
 	.glint-wizard-footer,
-	.glint-compare-footer {
+	.glint-compare-footer,
+	.glint-review-footer {
 		flex-wrap: wrap;
 	}
+
+	.glint-footer-note {
+		flex: 1 1 100%;
+	}
+
+	.glint-onboarding-modal .glint-button,
+	.glint-review-modal .glint-button,
+	.glint-publish-modal .glint-button,
+	.glint-publish-modal .glint-text-button,
+	.glint-publish-modal .glint-icon-button {
+		height: auto;
+		min-height: 36px;
+		padding-block: 4px;
+		font-size: var(--font-ui-smaller);
+		line-height: 1.2;
+	}
+
+	.glint-onboarding-modal .glint-button,
+	.glint-review-modal .glint-button,
+	.glint-publish-modal .glint-button,
+	.glint-publish-modal .glint-text-button {
+		padding-inline: 8px;
+	}
+
+	.glint-publish-modal .glint-icon-button {
+		width: 36px;
+		min-width: 36px;
+		padding-inline: 0;
+	}
+
+	.glint-publish-modal .glint-search {
+		height: 32px;
+		min-height: 32px;
+		padding: 4px 8px;
+	}
+
+	.glint-onboarding-modal .glint-device-actions .glint-button,
+	.glint-review-modal .glint-review-toolbar .glint-button,
+	.glint-publish-modal .glint-toolbar .glint-button,
+	.glint-publish-modal .glint-section-actions .glint-text-button {
+		min-height: 28px;
+		padding: 2px 6px;
+	}
+
+	.glint-onboarding-modal .modal-content {
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
+	.glint-onboarding-modal .modal-content > * {
+		flex-shrink: 0;
+	}
+
+	.glint-onboarding-card,
+	.glint-device-code {
+		gap: var(--size-4-2, 8px);
+		padding: var(--size-4-2, 8px);
+	}
+
+	.glint-wizard-steps {
+		gap: 4px 8px;
+		padding-bottom: 4px;
+	}
+
+	.glint-wizard-dot,
+	.glint-onboarding-icon,
+	.glint-avatar,
+	.glint-install-icon {
+		flex-shrink: 0;
+	}
+
+	.glint-onboarding-icon,
+	.glint-avatar {
+		width: 28px;
+		height: 28px;
+	}
+
+	.glint-device-user {
+		flex-wrap: wrap;
+	}
+
+	.glint-onboarding-modal .glint-input {
+		box-sizing: border-box;
+		min-height: 32px;
+	}
+
 }
 
 

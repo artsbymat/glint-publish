@@ -176,6 +176,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 	}
 
 	private renderAccount(setting: Setting): void {
+		setting.settingEl.addClass("glint-settings-row");
 		const wrap = setting.controlEl.createDiv({ cls: "glint-settings-account" });
 		if (!this.plugin.isLoggedIn) {
 			wrap.createSpan({ cls: "glint-muted", text: "Not signed in." });
@@ -198,6 +199,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 	}
 
 	private renderInstallStatus(setting: Setting): void {
+		setting.settingEl.addClass("glint-settings-row");
 		const wrap = setting.controlEl.createDiv({ cls: "glint-settings-account" });
 		wrap.createSpan({
 			cls: "glint-muted",
@@ -273,6 +275,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 	}
 
 	private renderSiteConfig(setting: Setting): void {
+		setting.settingEl.addClass("glint-settings-row");
 		const wrap = setting.controlEl.createDiv({ cls: "glint-site-config" });
 		const cached = this.plugin.settings.siteCache ?? {};
 		const title = wrap.createEl("input", {

@@ -392,6 +392,7 @@ export class PublishChangesModal extends Modal {
 
 	private render(): void {
 		const el = this.contentEl;
+		const scrollTop = el.scrollTop;
 		el.empty();
 		el.toggleClass("glint-modal-compact", false);
 		if (this.phase === "loading") {
@@ -407,6 +408,7 @@ export class PublishChangesModal extends Modal {
 			return;
 		}
 		this.renderReview(el);
+		el.scrollTop = scrollTop;
 	}
 
 	private renderLoading(el: HTMLElement): void {
@@ -443,7 +445,8 @@ export class PublishChangesModal extends Modal {
 				window.open(site, "_blank");
 			});
 		}
-		details.createSpan({ cls: "glint-muted", text: ` · ${this.repoLabel}` });
+		details.createSpan({ cls: "glint-muted glint-repo-separator", text: " · " });
+		details.createSpan({ cls: "glint-muted", text: this.repoLabel });
 
 		const headerButtons = header.createDiv({ cls: "glint-header-actions" });
 		const filters = createIconButton(headerButtons, "sliders-horizontal", "Manage publish filters");
@@ -627,13 +630,14 @@ export class PublishChangesModal extends Modal {
 			cls: "glint-section-count",
 			text: `${selected}/${allItems.length} selected`,
 		});
-		const selectAll = header.createEl("button", { cls: "glint-text-button", text: "Select all" });
+		const actions = header.createDiv({ cls: "glint-section-actions" });
+		const selectAll = actions.createEl("button", { cls: "glint-text-button", text: "Select all" });
 		selectAll.addEventListener("click", (event) => {
 			event.stopPropagation();
 			for (const item of allItems) this.setSelected(item.path, true);
 			void this.updateLinkedSelection(() => this.selectAndRevealAttachments(allItems.map((item) => item.path)));
 		});
-		const deselectAll = header.createEl("button", { cls: "glint-text-button", text: "Deselect all" });
+		const deselectAll = actions.createEl("button", { cls: "glint-text-button", text: "Deselect all" });
 		deselectAll.addEventListener("click", (event) => {
 			event.stopPropagation();
 			for (const item of allItems) this.setSelected(item.path, false);
@@ -715,7 +719,7 @@ export class PublishChangesModal extends Modal {
 				cls: "glint-folder-row glint-tree-row",
 				attr: { role: "button", tabindex: "0", "aria-expanded": String(!collapsed) },
 			});
-			row.style.paddingLeft = `${depth * 18}px`;
+			row.style.setProperty("--glint-row-indent", `${depth * 18}px`);
 			const caret = row.createSpan({ cls: "glint-tree-caret" });
 			setIcon(caret, collapsed ? "chevron-right" : "chevron-down");
 			const checkbox = checkboxButton(
@@ -809,7 +813,7 @@ export class PublishChangesModal extends Modal {
 	): void {
 		const checked = this.selected.has(item.path);
 		const row = parent.createDiv({ cls: "glint-file-row glint-tree-row" });
-		row.style.paddingLeft = `${depth * 18 + 22}px`;
+		row.style.setProperty("--glint-row-indent", `${depth * 18 + 22}px`);
 		row.toggleClass("is-selected", checked);
 		const checkbox = checkboxButton(
 			row,
