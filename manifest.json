@@ -1,7 +1,10 @@
 {
-	"name": "Sample Theme",
-	"version": "1.0.0",
-	"minAppVersion": "1.10.6",
-	"author": "Obsidian",
-	"authorUrl": "https://obsidian.md"
+	"id": "glint-publish",
+	"name": "Glint Publish",
+	"version": "0.1.0",
+	"minAppVersion": "1.13.0",
+	"description": "Publish selected notes to a Glint site hosted on GitHub Pages.",
+	"author": "artsbymat",
+	"authorUrl": "https://github.com/artsbymat",
+	"isDesktopOnly": false
 }

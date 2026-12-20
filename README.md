@@ -1,90 +1,128 @@
-This is a sample theme for Obsidian ([https://obsidian.md](https://obsidian.md/)).
+# Glint Publish
 
-## First time creating a theme?
+Publish selected notes from Obsidian as a [Glint](https://github.com/artsbymat/glint) site hosted on GitHub Pages.
 
-### Quick start
+Glint Publish keeps the repository as the source of truth. Your vault stays local; only the notes and attachments you select are committed. GitHub Actions builds the site with a pinned Glint release and deploys `public/` to Pages.
 
-<img width="244" alt="Pasted image 20220822135601" src="https://user-images.githubusercontent.com/693981/186000386-4f4da987-fcaf-4aa5-aed4-e34b5901255d.png">
+## What it does
 
-First, select **Use this template** to create a copy of this repository under your GitHub profile. Then, clone your new repository to your computer.
+- Signs in with the public **Glint Publish** GitHub App using OAuth device flow.
+- Creates a new site repository or uses an existing one the app can access.
+- Shows new and changed files alongside explicit removal candidates, then reviews the exact changes before each commit.
+- Publishes everything in one atomic commit and follows the GitHub Actions run from the status bar.
+- Uses frontmatter and local folder filters to decide what is checked by default.
+- Syncs notes, attachments, canvases, and bases as-is. Glint resolves Obsidian wikilinks, embeds, canvases, and bases during the build.
+- Stores access and refresh tokens in Obsidian SecretStorage, never in `data.json`.
 
-Once you have the repository locally on your computer, there are a couple of placeholder fields you'll need to fill in.
+## Requirements
 
-1. Inside the `manifest.json` file, update the placeholder fields to describe your theme. For example:
+- Obsidian 1.13.0 or later.
+- A GitHub account with permission to install the Glint Publish app.
+- A public repository for GitHub Pages on free GitHub plans. Private repositories work with paid plans.
 
-  ```json
-  {
-    "name": "Moonstone",
-    "author": "Your Name",
-    "version": "0.0.0",
-    "minAppVersion": "1.10.6"
-  }
-  ```
+## Install and set up
 
-   - **name** is the name of your theme.
-   - **author** is your name.
-   - **version** is the version of your theme.
-   - **minAppVersion** should only be changed as you add new CSS from Obsidian updates.
+1. Install and enable **Glint Publish** in Obsidian.
+2. Run **Publish changes** from the ribbon, command palette, or status bar.
+3. Sign in with GitHub, then copy the device code and approve the app at `github.com/login/device`.
+4. Install the app on the account that will own the site repository. Choose **All repositories** so repositories created later are included; with **Only select repositories**, add the new repository to the installation after creating it.
+5. Choose **Create new repository** or **Use existing repository**. For a new repository, the default is **Root site**, which creates `<owner>.github.io` and serves `https://<owner>.github.io`; choose **Subpath site** to create any other name, which serves `https://<owner>.github.io/<repo>`. GitHub allows only one root Pages site per account.
+6. Review the site title (default `Glint`), base URL, branch, and content folder.
+7. Finish setup. The repository is created first and its GitHub Pages site is pointed at the GitHub Actions build type (an existing branch-based site is switched over). The plugin then commits the Glint configuration, build script, deploy workflow, and a placeholder note when the content folder is empty, so the first deploy can run.
 
-After you have those fields configured, all that's left to do is add your styles! All of your CSS needs to be inside the file `theme.css` as a part of your [release](#releasing-versions).
+If Pages cannot be configured automatically, enable it manually in **Repository settings → Pages** and choose **GitHub Actions** as the source.
 
-For a deeper walkthrough, see the official [Build a theme](https://docs.obsidian.md/Themes/App+themes/Build+a+theme) tutorial.
+The setup commit only adds files that are missing. Existing configuration and unrelated repository files are never overwritten.
 
-## Preparing your theme for the community directory
+## Publishing
 
-Before you can submit your theme to the [community directory](https://community.obsidian.md/), there are a few things you'll need to prepare.
+Open **Publish changes** to compare the repository branch with your vault.
 
-Review the [Theme guidelines](https://docs.obsidian.md/Themes/App+themes/Theme+guidelines) for best practices, such as using CSS variables, avoiding `!important`, and keeping assets local. Themes that don't follow them are more likely to break on future Obsidian versions or get flagged during review.
+- **New** notes are checked when frontmatter or an included folder opts them in.
+- **Changed** notes are checked by default. Attachments are selected through references, included folders, or a manual selection.
+- **Missing or excluded locally** and **Unchanged** list files you can remove from the site. Removal is unchecked by default and leaves local files in the vault.
+- **Add linked** follows links to eligible notes, canvases, bases, and media. Automatically selected media follow the notes that reference them.
+- **Publish current file** starts the review with that file and its eligible attachments selected. Go back to selection to adjust the list.
 
-This template already includes [`stylelint-config-obsidianmd`](https://github.com/obsidianmd/stylelint-config), which enforces the same CSS rules used during theme review. Run `npm install` once, then `npm run lint` to check `theme.css` against them. This also runs automatically on every pull request via the [lint workflow](.github/workflows/lint.yml).
+**Review and publish** shows the destination and each planned update or removal. The plugin validates the bytes it uploads against the reviewed files and pushes one commit. If the selected local content or the remote branch changes, the plugin reloads the comparison and asks you to confirm again.
 
-### Add a screenshot thumbnail
+The dialog shows the commit SHA and the separate GitHub Actions deploy status. If the deploy fails, open the workflow run to diagnose or rerun it. You can close the dialog while the status bar follows the deploy.
 
-Inside the repository, include a screenshot thumbnail of your theme. We recommend storing it in a `screenshots` folder at the root of your repository, for example `screenshots/screenshot.png`. This image will be used for the small preview in the theme list.
+### Per-file actions
 
-Your screenshot file should be `16:9` aspect ratio.
-The recommended size is 512x288.
+Row menus and the file menu provide **Open file**, **Open live site**, **Copy publish URL**, **Compare with live**, and **Use live version**. Compare shows a line diff for text files and a side-by-side image comparison for images. **Use live version** overwrites the local file after confirmation and cannot be undone from the dialog.
 
-### Releasing versions
+## Selection rules
 
-Themes support [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository), introduced in v0.16 of Obsidian. This lets you specify which versions of your theme are compatible with which versions of Obsidian.
+Selection uses this precedence:
 
-This repository already includes a [GitHub Actions workflow](.github/workflows/release.yml) that automates this. Pushing a tag matching your `manifest.json` version creates a draft release with `manifest.json` and `theme.css` attached, which you can then review and publish. See [Release your theme with GitHub Actions](https://docs.obsidian.md/Themes/App+themes/Release+your+theme+with+GitHub+Actions) for the full walkthrough.
+1. Frontmatter `publish: false`, `draft: true`, or an excluded folder excludes a file.
+2. Frontmatter `publish: true` or an included folder opts a file in.
+3. Other new notes start unchecked. Changes to already published notes start checked.
 
-Before you push a tag, make sure `versions.json` is up to date. This file maps your theme's version to the minimum Obsidian version it's compatible with:
+Configure included and excluded folders in **Settings → Glint Publish** or from the review dialog. Filters are stored locally for the vault. Dotfiles, the Obsidian configuration folder, and the trash are ignored. Glint’s `ignorePatterns` control the separate build step. The plugin can copy plain paths from that list to its own excluded folders.
 
-```json
-{
-  "1.0.0": "1.10.6"
-}
+
+Glint still handles `unlisted`, `password`, and `stealth` frontmatter during the build. Glint Publish never rewrites frontmatter.
+
+If an existing repository enables the `explicit-publish` plugin, Glint hides notes without `publish: true`. Setup offers to turn that plugin off. Otherwise, keep both mechanisms in mind when selecting notes.
+
+## Site settings
+
+`glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. Branch and content folder stay local to the vault. Changing the repository, branch, or content folder without running setup does not modify the remote repository.
+
+
+New sites pin Glint **v0.1.6**. Open **Settings → Glint Publish → Check for upgrade** to review an upgrade for an existing site that uses the standard v0.1.5 script and workflow. The approved upgrade enables incremental builds in the workflow and updates the script if it still pins v0.1.5. Standard v0.1.6 sites can use the same action to enable incremental builds. For customized builds, the settings action shows the detected version and where to look in the repository.
+
+## Hosting model
+
+The plugin writes:
+
+- `content/` — selected notes and attachments.
+- `glint.config.yaml` — Glint configuration.
+- `scripts/build-site.sh` — downloads the pinned Glint release, verifies `SHA256SUMS`, and runs `glint build`.
+- `.github/workflows/deploy.yml` — builds with `--cache-dir .glint-cache`, restores and saves snapshots on pushes, and deploys `public/` with GitHub Pages actions.
+
+GitHub Pages serves the deployed artifact. The plugin does not run a local preview server and does not keep a copy of the remote tree beyond the current review.
+
+## Privacy and security
+
+- The plugin talks only to `api.github.com` and GitHub's OAuth endpoints.
+- Tokens are read and written through Obsidian SecretStorage. Logging out clears them.
+- The GitHub App requests `actions: read`, `contents: write`, `metadata: read`, `pages: write`, `repository_creation: write`, and `workflows: write`.
+- Published notes are public if the repository or Pages site is public. Review the selection before publishing.
+
+## Development
+
+```bash
+npm install
+npm run dev        # watch build
+npm run typecheck
+npm run lint
+npm test
+npm run build      # production main.js
 ```
 
-For the initial release of your theme, you shouldn't need to make any changes to this file. When you release a new version, add an entry for it:
+Source layout:
 
-```json
-{
-  "1.0.0": "1.10.6",
-  "1.0.1": "1.10.6"
-}
+- `src/auth` — device flow and SecretStorage tokens.
+- `src/github` — REST client and typed endpoints.
+- `src/publish` — scanning, hashing, diffing, commit, and build polling.
+- `src/site` — Glint configuration and repository setup.
+- `src/ui` — review, onboarding, settings, compare, filters, and status bar.
+- `test` — unit tests with a minimal Obsidian mock.
+
+## Releasing
+
+Push a tag that matches `manifest.json`:
+
+```bash
+git tag 0.1.0
+git push origin 0.1.0
 ```
 
-The "key" is your theme's version, and the "value" is the minimum version of Obsidian that version is compatible with. If a new version of your theme only works with an Insider build of Obsidian, set this value accordingly, so users on older versions of Obsidian won't be prompted to update to a version that won't work for them.
+The release workflow creates a draft GitHub release with `main.js`, `manifest.json`, and `styles.css`.
 
-## Submit your theme for review
+## License
 
-To have your theme included in the Theme Gallery, you'll submit it through the Obsidian Community directory. Make sure you've [added a screenshot](#add-a-screenshot-thumbnail) and [published a release](#releasing-versions) first, since the submission form needs both.
-
-You'll also need a `LICENSE` file in the root of your repository, which isn't included in this template. See [Choose a License](https://choosealicense.com/) if you're not sure which one to use. See the official [Submit your theme](https://docs.obsidian.md/Themes/App+themes/Submit+your+theme) guide for more detail.
-
-1. Go to [community.obsidian.md](https://community.obsidian.md) and sign in with your Obsidian account.
-2. Link your GitHub account to your profile. This lets the directory verify that you own the repository you're submitting.
-3. In the sidebar, select **Themes**, then select **New theme**.
-4. Fill out the submission form:
-   - **GitHub repository URL** is your repository's URL, for example `https://github.com/your-username/your-repo-name`.
-   - **Owner** is who will own and maintain this entry, and doesn't have to match the repository's GitHub owner.
-   - **Screenshot path** is the path to your screenshot, relative to the repository root, for example `screenshots/screenshot.png`.
-   - For **Supported modes**, select Dark and/or Light depending on which your theme supports.
-5. Read and agree to the [Developer Policies](https://docs.obsidian.md/Developer+policies), and confirm that you'll continue to support your theme (or remove/transfer it if you can no longer provide support).
-6. Select **Submit**.
-
-The directory processes the `manifest.json` at the HEAD of your repository's default branch, so make sure it's accurate and committed before submitting. Obsidian downloads `manifest.json` and `theme.css` from the GitHub release whose tag matches the version in your manifest, which is why a published release is required.
+MIT. See [`LICENSE`](LICENSE).

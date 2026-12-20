@@ -1,0 +1,298 @@
+import { isMap, isSeq, parseDocument, stringify, type Document } from "yaml";
+import { BUILD_SCRIPT_PATH, CONFIG_PATH, WORKFLOW_PATH } from "../constants";
+import { isDotPath } from "../utils/paths";
+
+export const GLINT_VERSION = "v0.1.6";
+export const PREVIOUS_GLINT_VERSION = "v0.1.5";
+
+function explicitPublishPath(document: Document): (string | number)[] | null {
+	const plugins = document.get("plugins", true);
+	if (isMap(plugins)) return ["plugins", "explicit-publish"];
+	if (!isSeq(plugins)) return null;
+	const index = plugins.items.findIndex((entry) => {
+		if (!isMap(entry)) return false;
+		const source = entry.get("source");
+		return source === "explicit-publish" || source === "@quartz-community/explicit-publish";
+	});
+	return index === -1 ? null : ["plugins", index, "enabled"];
+}
+
+export interface GlintConfigValues {
+	pageTitle: string;
+	baseUrl: string;
+	explicitPublish: boolean;
+}
+
+export interface LoadedConfigValues extends GlintConfigValues {
+	ignorePatterns: string[];
+}
+
+function defaultConfig(values: GlintConfigValues): object {
+	return {
+		configuration: {
+			pageTitle: values.pageTitle,
+			pageTitleSuffix: "",
+			enableSPA: true,
+			enablePopovers: true,
+			analytics: { provider: "plausible" },
+			locale: "en-US",
+			baseUrl: values.baseUrl,
+			ignorePatterns: ["private", "templates", ".obsidian"],
+			theme: {
+				fontOrigin: "googleFonts",
+				cdnCaching: true,
+				typography: {
+					header: "Plus Jakarta Sans",
+					body: "Inter",
+					code: "JetBrains Mono",
+				},
+				name: "default",
+			},
+			links: { markdownLinkResolution: "shortest" },
+			contentIndex: { enableSiteMap: true, enableRSS: true },
+			assets: { webp: false },
+		},
+		plugins: {
+			"created-modified-date": true,
+			"syntax-highlighting": true,
+			"obsidian-flavored-markdown": true,
+			"github-flavored-markdown": true,
+			"table-of-contents": { enabled: true, layout: { position: "right", priority: 10 } },
+			description: true,
+			latex: true,
+			"explicit-publish": values.explicitPublish,
+			"unlisted-pages": true,
+			"encrypted-pages": true,
+			"alias-redirects": true,
+			"short-permalinks": true,
+			favicon: true,
+			"og-image": true,
+			cname: true,
+			"canvas-page": true,
+			"content-page": true,
+			"folder-page": true,
+			"tag-page": true,
+			explorer: { enabled: true, layout: { position: "left", priority: 50 } },
+			graph: { enabled: true, layout: { position: "right", priority: 25 } },
+			search: {
+				enabled: true,
+				layout: {
+					position: "left",
+					priority: 20,
+					group: "toolbar",
+					groupOptions: { grow: true },
+				},
+			},
+			backlinks: { enabled: true, layout: { position: "right", priority: 40 } },
+			"article-title": true,
+			"content-meta": true,
+			"tag-list": false,
+			"page-title": { enabled: true, layout: { position: "left", priority: 10 } },
+			darkmode: {
+				enabled: true,
+				layout: { position: "left", priority: 30, group: "toolbar" },
+			},
+			"reader-mode": {
+				enabled: true,
+				layout: { position: "left", priority: 35, group: "toolbar" },
+			},
+			breadcrumbs: true,
+			comments: false,
+			footer: true,
+			"recent-notes": false,
+			spacer: true,
+			"bases-page": true,
+			"note-properties": true,
+		},
+		layout: {
+			groups: { toolbar: { priority: 25, direction: "row", gap: "0.5rem" } },
+		},
+	};
+}
+
+export function buildConfigYaml(values: GlintConfigValues): string {
+	return stringify(defaultConfig(values), { lineWidth: 0 });
+}
+
+export function readConfigValues(text: string): LoadedConfigValues | null {
+	try {
+		const document = parseDocument(text);
+		if (document.errors.length > 0) return null;
+		const pageTitle = document.getIn(["configuration", "pageTitle"]);
+		const baseUrl = document.getIn(["configuration", "baseUrl"]);
+		const explicitPath = explicitPublishPath(document);
+		const explicit = explicitPath ? document.getIn(explicitPath, true) : undefined;
+		const explicitEnabled = isMap(explicit)
+			? explicit.get("enabled") !== false
+			: explicitPath?.length === 3 && explicit === undefined
+				? true
+				: document.getIn(explicitPath ?? []) === true;
+		const ignore = document.getIn(["configuration", "ignorePatterns"]);
+		const patterns =
+			ignore && typeof ignore === "object" && "toJSON" in ignore
+				? (ignore as { toJSON(): unknown }).toJSON()
+				: ignore;
+		return {
+			pageTitle: typeof pageTitle === "string" ? pageTitle : "",
+			baseUrl: typeof baseUrl === "string" ? baseUrl : "",
+			explicitPublish: explicitEnabled,
+			ignorePatterns: Array.isArray(patterns)
+				? patterns.filter((entry): entry is string => typeof entry === "string")
+				: [],
+		};
+	} catch {
+		return null;
+	}
+}
+
+export function ignorePatternFolders(patterns: readonly string[]): string[] {
+	const folders = new Set<string>();
+	for (const raw of patterns) {
+		if (typeof raw !== "string" || raw.startsWith("!")) continue;
+		const pattern = raw.trim().replace(/^\.\//, "").replace(/\/+$/, "");
+		if (!pattern || isDotPath(pattern) || /[*?[\]{}]/.test(pattern)) continue;
+		folders.add(pattern);
+	}
+	return [...folders].sort((a, b) => a.localeCompare(b));
+}
+
+export function updateConfigText(
+	text: string,
+	values: Partial<Pick<GlintConfigValues, "pageTitle" | "baseUrl">> & { disableExplicitPublish?: boolean },
+): string {
+	const document = parseDocument(text);
+	if (document.errors.length > 0) throw new Error("glint.config.yaml is not valid YAML.");
+	if (values.pageTitle !== undefined) document.setIn(["configuration", "pageTitle"], values.pageTitle);
+	if (values.baseUrl !== undefined) document.setIn(["configuration", "baseUrl"], values.baseUrl);
+	if (values.disableExplicitPublish) {
+		const path = explicitPublishPath(document) ?? (document.has("plugins") ? null : ["plugins", "explicit-publish"]);
+		if (path) {
+			const current = document.getIn(path, true);
+			document.setIn(isMap(current) ? [...path, "enabled"] : path, false);
+		}
+	}
+	return document.toString();
+}
+
+export function buildSiteScript(version = GLINT_VERSION): string {
+	return `#!/usr/bin/env bash
+set -euo pipefail
+
+version="\${GLINT_VERSION:-${version}}"
+releases="https://github.com/artsbymat/glint/releases"
+archive="glint-\${version}-x86_64-unknown-linux-musl.tar.gz"
+release="$releases/download/$version"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+(
+  cd "$work"
+  curl -fsSLO "$release/$archive"
+  curl -fsSLO "$release/SHA256SUMS"
+  sha256sum --check --ignore-missing SHA256SUMS
+  tar -xzf "$archive" glint
+)
+
+"$work/glint" build "$@"
+`;
+}
+
+export function buildDeployWorkflow(branch: string, contentFolder: string, incremental = true): string {
+	const cacheDir = ".glint-cache";
+	const cachePrefix = `glint-${GLINT_VERSION}-\${{ runner.os }}-\${{ runner.arch }}-\${{ github.ref_name }}-`;
+	const restore = incremental ? `
+          fetch-depth: 0
+      - name: Restore Glint snapshot
+        id: glint-cache
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${cacheDir}
+          key: ${cachePrefix}\${{ github.run_id }}-\${{ github.run_attempt }}
+          restore-keys: ${cachePrefix}` : "";
+	const cacheArgument = incremental ? ` --cache-dir ${cacheDir}` : "";
+	const save = incremental ? `
+      - name: Save Glint snapshot
+        if: github.event_name == 'push' && hashFiles('${cacheDir}/current.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: ${cacheDir}
+          key: \${{ steps.glint-cache.outputs.cache-primary-key }}` : "";
+	return `name: Publish Glint
+on:
+  push:
+    branches: [${JSON.stringify(branch)}]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: \${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false${restore}
+      - uses: actions/configure-pages@v6
+        id: pages
+      - run: bash scripts/build-site.sh -d ${shellQuote(contentFolder)}${cacheArgument}
+        env:
+          GLINT_BASE_URL: \${{ steps.pages.outputs.base_url }}${save}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+      - uses: actions/deploy-pages@v5
+        id: deploy
+`;
+}
+
+export function buildGitignore(): string {
+	return `public/
+.glint-cache/
+.glint-preview-*/
+.glint/
+`;
+}
+
+export function buildPlaceholderIndex(pageTitle: string): string {
+	return `---
+title: ${JSON.stringify(pageTitle)}
+---
+
+# ${pageTitle}
+
+This site is published from Obsidian with Glint Publish.
+`;
+}
+
+export interface SetupFile {
+	path: string;
+	content: string;
+}
+
+export function setupFiles(
+	values: GlintConfigValues,
+	branch: string,
+	contentFolder: string,
+): SetupFile[] {
+	return [
+		{ path: CONFIG_PATH, content: buildConfigYaml(values) },
+		{ path: BUILD_SCRIPT_PATH, content: buildSiteScript() },
+		{ path: WORKFLOW_PATH, content: buildDeployWorkflow(branch, contentFolder) },
+		{ path: ".gitignore", content: buildGitignore() },
+	];
+}
+
+function shellQuote(value: string): string {
+	return `'${value.replace(/'/g, `'\\''`)}'`;
+}
