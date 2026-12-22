@@ -11,7 +11,8 @@ import { BUILD_SCRIPT_PATH, DEFAULT_PAGE_TITLE, GLINT_APP_SETTINGS_URL, WORKFLOW
 import { normalizeFolder } from "../settings";
 import { normalizeBaseUrl } from "../utils/paths";
 import { FilterModal } from "./FilterModal";
-import { createButton, externalLink } from "./kit";
+import { changeHome, chooseHome, homeStatus } from "./StartHere";
+import { createButton, createIconButton, externalLink } from "./kit";
 
 export class GlintPublishSettingTab extends PluginSettingTab {
 	private installStatus = "";
@@ -54,10 +55,11 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 				items: [
 					{
 						name: "Repository",
-						desc: "Repository in owner/name form. The Glint Publish app needs access to it.",
+						desc: "Log out and run setup to change the repository.",
 						control: {
 							type: "text",
 							key: "repository",
+							disabled: true,
 							placeholder: "owner/repository",
 							validate: (value) => validateRepository(value),
 						},
@@ -80,6 +82,19 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 							key: "contentFolder",
 							placeholder: "content",
 							validate: (value) => (value.trim() ? undefined : "Enter a folder name."),
+						},
+					},
+					{
+						name: "Start here",
+						render: setting => {
+							const status = homeStatus(this.plugin);
+							setting.setDesc(status.warning || (status.root
+								? "Move or rename index.md to choose a different homepage."
+								: status.path ?? ""));
+							const change = createButton(setting.controlEl, "Change");
+							change.disabled = status.root || status.conflict || !this.plugin.isSiteConfigured;
+							change.onclick = () => chooseHome(this.plugin, this.plugin.settings.filters.excluded,
+								path => void changeHome(this.plugin, path, () => this.update()));
 						},
 					},
 					{
@@ -180,8 +195,8 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 		const wrap = setting.controlEl.createDiv({ cls: "glint-settings-account" });
 		if (!this.plugin.isLoggedIn) {
 			wrap.createSpan({ cls: "glint-muted", text: "Not signed in." });
-			const login = createButton(wrap, "Sign in", { cta: true, icon: "github" });
-			login.addEventListener("click", () => this.plugin.openOnboarding());
+			const login = createButton(wrap, "Run setup", { cta: true, icon: "github" });
+			login.addEventListener("click", () => this.plugin.openOnboarding(() => this.update()));
 			return;
 		}
 		const user = this.plugin.settings.user;
@@ -194,8 +209,9 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			this.plugin.logout();
 			this.update();
 		});
-		const setup = createButton(wrap, "Run setup", { icon: "settings" });
-		setup.addEventListener("click", () => this.plugin.openOnboarding());
+		if (this.plugin.isSiteConfigured) return;
+		const setup = createButton(wrap, "Continue setup", { icon: "settings" });
+		setup.addEventListener("click", () => this.plugin.openOnboarding(() => this.update()));
 	}
 
 	private renderInstallStatus(setting: Setting): void {
@@ -251,11 +267,11 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			}
 			const upgradeScript = targetVersion !== build.version;
 			const modal = new ConfirmationModal(this.app)
-				.setTitle(upgradeScript ? `Upgrade Glint to ${targetVersion}` : "Enable incremental builds")
+				.setTitle(upgradeScript ? `Upgrade Glint to ${targetVersion}` : "Migrate Glint version pin")
 				.setContent(
 					`${repo.owner}/${repo.name} · ${repo.branch}\n` +
-					(upgradeScript ? `${BUILD_SCRIPT_PATH}: ${build.version} → ${targetVersion}.\n` : "") +
-					`${WORKFLOW_PATH} will restore and save incremental snapshots for ${targetVersion}.`,
+					(upgradeScript ? `.glint-version: ${build.version} → ${targetVersion}.\n` : "") +
+					(build.migrate ? "Update the standard build script and workflow to use .glint-version." : "Update .glint-version only."),
 				);
 			modal.addButton((button) => button.setButtonText("Commit upgrade").setCta().onClick(async () => {
 				try {
@@ -357,11 +373,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 		for (const folder of folders) {
 			const chip = wrap.createSpan({ cls: "glint-filter-chip" });
 			chip.createSpan({ text: folder });
-			const remove = chip.createEl("button", {
-				cls: "glint-chip-remove",
-				attr: { "aria-label": `Remove ${folder}` },
-				text: "×",
-			});
+			const remove = createIconButton(chip, "x", `Remove ${folder}`);
 			remove.addEventListener("click", () => {
 				this.plugin.settings.filters[which] = folders.filter((value) => value !== folder);
 				if (which === "excluded") this.plugin.settings.filters.excludedOverridden = true;
@@ -369,18 +381,20 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 				this.update();
 			});
 		}
-		const add = createButton(wrap, "Edit", { icon: "sliders-horizontal" });
+		const add = createButton(wrap, "Add folder", { icon: "plus" });
 		add.addEventListener("click", () => {
-			new FilterModal(this.app, this.plugin, () => this.update()).open();
+			new FilterModal(this.app, this.plugin, () => this.update(), which).open();
 		});
 		if (which === "excluded") {
+			const info = wrap.createDiv({ cls: "glint-settings-actions" });
+			wrap.prepend(info);
 			const followsConfig = this.plugin.settings.filters.excludedOverridden !== true;
-			wrap.createSpan({
+			info.createSpan({
 				cls: "glint-muted",
 				text: followsConfig ? "Following glint.config.yaml" : "Edited here",
 			});
 			if (!followsConfig) {
-				const reset = createButton(wrap, "Follow config", { icon: "refresh-cw" });
+				const reset = createButton(info, "Follow config", { icon: "refresh-cw" });
 				reset.addEventListener("click", () => {
 					void this.plugin.followConfigIgnorePatterns().then(() => this.update());
 				});

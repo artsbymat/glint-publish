@@ -1,3 +1,4 @@
+import { PUBLISH_VIEW, PublishView } from "./ui/PublishView";
 import {
 	ConfirmationModal,
 	Menu,
@@ -79,6 +80,7 @@ export default class GlintPublishPlugin extends Plugin {
 		this.buildWatcher = new BuildWatcher(this.api);
 		this.hashCache = new HashCache(`vault:${this.app.vault.getName()}`);
 
+		this.registerView(PUBLISH_VIEW, leaf => new PublishView(leaf));
 		this.addSettingTab(new GlintPublishSettingTab(this.app, this));
 		this.registerMenus();
 		this.registerCommands();
@@ -115,7 +117,15 @@ export default class GlintPublishPlugin extends Plugin {
 		this.registerEvent(this.app.vault.on("modify", invalidate));
 		this.registerEvent(this.app.vault.on("create", invalidate));
 		this.registerEvent(this.app.vault.on("delete", invalidate));
-		this.registerEvent(this.app.vault.on("rename", invalidate));
+		this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+			invalidate();
+			const home = this.settings.homepage;
+			if (!home || !(home.path === oldPath || home.path.startsWith(oldPath + "/"))) return;
+			const previous = home.path;
+			home.path = file.path + previous.slice(oldPath.length);
+			this.settings.pendingHome = [...new Set([...(this.settings.pendingHome ?? []), previous, home.path])];
+			void this.saveSettings();
+		}));
 	}
 
 	onunload(): void {
@@ -192,8 +202,8 @@ export default class GlintPublishPlugin extends Plugin {
 		this.openPublishChanges({ quickPath: file.path });
 	}
 
-	openOnboarding(): void {
-		new OnboardingModal(this.app, this).open();
+	openOnboarding(refreshSettings?: () => void): void {
+		if (!this.isLoggedIn || !this.isSiteConfigured) new OnboardingModal(this.app, this, refreshSettings).open();
 	}
 
 	openFilterModal(): void {
@@ -208,7 +218,13 @@ export default class GlintPublishPlugin extends Plugin {
 		).setting;
 		if (settings) {
 			settings.open();
-			settings.openTabById(this.manifest.id);
+			const selectPlugin = () => settings.openTabById(this.manifest.id);
+			if (Platform.isMobile) {
+				// Let the mobile Settings screen mount before selecting the plugin page.
+				window.requestAnimationFrame(() => window.requestAnimationFrame(selectPlugin));
+			} else {
+				selectPlugin();
+			}
 			return;
 		}
 		new Notice("Open settings and choose Glint Publish.");
@@ -223,6 +239,10 @@ export default class GlintPublishPlugin extends Plugin {
 	}
 
 	publishUrlFor(vaultPath: string): string | null {
+		const file = this.app.vault.getFileByPath(vaultPath);
+		if (file && this.app.metadataCache.getFileCache(file)?.frontmatter?.permalink === "/index") {
+			return this.getSiteUrl();
+		}
 		const repo = this.settings.repo;
 		const baseUrl =
 			this.settings.siteCache?.baseUrl ??
@@ -399,7 +419,7 @@ export default class GlintPublishPlugin extends Plugin {
 					menu.addItem((item) =>
 						item
 							.setTitle("Publish this file")
-							.setIcon("upload")
+							.setIcon("cloud-upload")
 							.onClick(() => this.openPublishChanges({ quickPath: file.path })),
 					);
 				}
@@ -472,7 +492,11 @@ export default class GlintPublishPlugin extends Plugin {
 		this.addCommand({
 			id: "run-setup",
 			name: "Set up site",
-			callback: () => this.openOnboarding(),
+			checkCallback: checking => {
+				if (this.isLoggedIn && this.isSiteConfigured) return false;
+				if (!checking) this.openOnboarding();
+				return true;
+			},
 		});
 		this.addCommand({
 			id: "open-settings",

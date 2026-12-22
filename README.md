@@ -27,12 +27,12 @@ Glint Publish keeps the repository as the source of truth. Your vault stays loca
 3. Sign in with GitHub, then select and copy the device code and approve the app at `github.com/login/device`.
 4. Install the app on the account that will own the site repository. Choose **All repositories** so repositories created later are included; with **Only select repositories**, add the new repository to the installation after creating it.
 5. Choose **Create new repository** or **Use existing repository**. For a new repository, the default is **Root site**, which creates `<owner>.github.io` and serves `https://<owner>.github.io`; choose **Subpath site** to create any other name, which serves `https://<owner>.github.io/<repo>`. GitHub allows only one root Pages site per account.
-6. Review the site title (default `Glint`), base URL, branch, and content folder.
-7. Finish setup. The plugin creates an empty repository and initializes its default branch with the Glint `.gitignore`. It configures Pages to use GitHub Actions before committing the Glint configuration, build script, deploy workflow, and a placeholder note. The **Set up Glint project** commit triggers the first Glint deploy. Setup switches existing branch-based Pages sites to GitHub Actions.
+6. Review the site title (default `Glint`), base URL, branch, and content folder. Setup uses the vault’s root `index.md` or a single note with `permalink: /index`. Otherwise use **Start here** to search for a Markdown note. Resolve conflicting homepages before continuing.
+7. Finish setup. The plugin creates an empty repository and initializes its default branch with the Glint `.gitignore`. It configures Pages to use GitHub Actions before committing the Glint configuration, build script, deploy workflow, and the homepage with its directly linked attachments. The **Set up Glint project** commit triggers the first Glint deploy. Setup switches existing branch-based Pages sites to GitHub Actions.
 
 If Pages cannot be configured automatically, enable it manually in **Repository settings → Pages** and choose **GitHub Actions** as the source.
 
-The setup commit only adds files that are missing. Existing configuration and unrelated repository files are never overwritten.
+Setup asks for confirmation before replacing repository content. After setup, log out to connect a different repository. You can resume an incomplete setup from Settings.
 
 ## Publishing
 
@@ -63,16 +63,16 @@ Selection uses this precedence:
 Configure included and excluded folders in **Settings → Glint Publish** or from the review dialog. Filters are stored locally for the vault. Dotfiles, the Obsidian configuration folder, and the trash are ignored. Glint’s `ignorePatterns` control the separate build step. The plugin can copy plain paths from that list to its own excluded folders.
 
 
-Glint still handles `unlisted`, `password`, and `stealth` frontmatter during the build. Glint Publish never rewrites frontmatter.
+Glint still handles `unlisted`, `password`, and `stealth` frontmatter during the build. Start here edits only the homepage permalink. During setup this edit is saved locally after the GitHub commit succeeds.
 
 If an existing repository enables the `explicit-publish` plugin, Glint hides notes without `publish: true`. Setup offers to turn that plugin off. Otherwise, keep both mechanisms in mind when selecting notes.
 
 ## Site settings
 
-`glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. Branch and content folder stay local to the vault. Changing the repository, branch, or content folder without running setup does not modify the remote repository.
+`glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. Branch and content folder stay local to the vault. Use **Start here → Change** to switch homepages locally. Move or rename a root `index.md` first. Review the old and new notes together in **Publish changes**.
 
 
-New sites pin Glint **v0.1.7**. Open **Settings → Glint Publish → Check for upgrade** to look up the latest stable Glint release on GitHub. For standard builds, review the proposed changes and select **Commit upgrade** to update the build script and versioned workflow cache together. The commit triggers deployment on the configured branch. The same action can enable incremental builds for older standard workflows. For customized builds, the settings action shows the detected version and where to review it in the repository.
+Setup records the latest stable release in `.glint-version`. Builds use that version until you run **Settings → Glint Publish → Check for upgrade** and confirm **Commit upgrade**. For older standard projects, this also migrates the build script and workflow to read the pin. Review customized build files manually.
 
 ## Hosting model
 

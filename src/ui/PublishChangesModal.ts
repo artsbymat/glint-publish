@@ -1,4 +1,6 @@
-import { App, Menu, Modal, Notice, TFile, setIcon } from "obsidian";
+import { PublishScreen } from "./PublishView";
+import { homeStatus } from "./StartHere";
+import { App, Menu, Notice, TFile, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { DEFAULT_COMMIT_MESSAGE, WORKFLOW_PATH } from "../constants";
 import { gitBlobSha } from "../publish/BlobHash";
@@ -73,7 +75,7 @@ const SECTION_PAGE = 200;
 
 class ReviewConflict extends Error {}
 
-export class PublishChangesModal extends Modal {
+export class PublishChangesModal extends PublishScreen {
 	private phase: Phase = "loading";
 	private budget: DiffBudget | null = null;
 	private remote: RemoteContent | null = null;
@@ -86,8 +88,18 @@ export class PublishChangesModal extends Modal {
 	private reviewedRepo: RepoSettings | null = null;
 	private restoreSelection: { items: readonly DiffItem[]; manual: ReadonlySet<string> } | null = null;
 	private changedSinceReview = new Set<string>();
-	private collapsed = new Set<Bucket>();
-	private collapsedFolders = new Set<string>();
+	private normalSections = new Set<Bucket>();
+	private normalFolders = new Set<string>();
+	private searchSections = new Set<Bucket>();
+	private searchFolders = new Set<string>();
+
+	private get collapsed() {
+		return this.search.trim() ? this.searchSections : this.normalSections;
+	}
+
+	private get collapsedFolders() {
+		return this.search.trim() ? this.searchFolders : this.normalFolders;
+	}
 
 	private folderKey(bucket: Bucket, path: string): string {
 		return `${bucket}:${path}`;
@@ -193,6 +205,10 @@ export class PublishChangesModal extends Modal {
 				referenced: scan.referenced,
 			});
 			const defaults = defaultSelection(budget);
+			for (const path of this.plugin.settings.pendingHome ?? []) {
+				const item = findItem(budget, path);
+				if (item && item.bucket !== "unchanged" && item.resolved !== "excluded") defaults.add(path);
+			}
 			const restoring = this.restoreSelection;
 			const selection = restoring ? new Set<string>() : defaults;
 			this.changedSinceReview.clear();
@@ -238,7 +254,7 @@ export class PublishChangesModal extends Modal {
 			this.phase = "error";
 			this.repoMissing = status === 404;
 			this.error = this.repoMissing
-				? `The repository ${this.repoLabel.split(" · ")[0]} is missing on GitHub. It may have been renamed or deleted. Run setup to choose or create the repository again.`
+				? `The repository ${this.repoLabel.split(" · ")[0]} is missing on GitHub. It may have been renamed or deleted. Open settings and log out to choose a repository again.`
 				: error instanceof Error
 					? error.message
 					: String(error);
@@ -457,10 +473,12 @@ export class PublishChangesModal extends Modal {
 		});
 		const settings = createIconButton(headerButtons, "settings", "Site settings");
 		settings.addEventListener("click", () => {
-			this.close();
+			if (!this.view) this.close();
 			this.plugin.openSettings();
 		});
 
+		const warning = homeStatus(this.plugin).warning;
+		if (warning) el.createDiv({ cls: "glint-callout is-warning", text: warning });
 		const toolbar = el.createDiv({ cls: "glint-toolbar" });
 		const search = toolbar.createEl("input", {
 			cls: "glint-input glint-search",
@@ -469,10 +487,32 @@ export class PublishChangesModal extends Modal {
 		search.value = this.search;
 		search.addEventListener("input", () => {
 			this.search = search.value;
+			this.searchSections.clear();
+			this.searchFolders.clear();
 			const body = el.querySelector<HTMLElement>(".glint-publish-body");
 			if (body) this.renderSectionList(body);
 			else this.render();
 		});
+		for (const expand of [true, false]) {
+			const toggle = createIconButton(toolbar, expand ? "chevrons-up-down" : "chevrons-down-up",
+				expand ? "Expand all" : "Collapse all");
+			toggle.onclick = () => {
+				for (const { spec, matched } of this.sectionEls) {
+					if (expand) this.collapsed.delete(spec.bucket);
+					else this.collapsed.add(spec.bucket);
+					for (const item of matched) {
+						let folder = "";
+						for (const part of item.path.split("/").slice(0, -1)) {
+							folder = folder ? folder + "/" + part : part;
+							const key = this.folderKey(spec.bucket, folder);
+							if (expand) this.collapsedFolders.delete(key);
+							else this.collapsedFolders.add(key);
+						}
+					}
+				}
+				this.renderSectionList(body);
+			};
+		}
 		const addLinked = createButton(toolbar, "Add linked", { icon: "link" });
 		addLinked.addEventListener("click", () => void this.updateLinkedSelection(() => this.addLinkedFiles()));
 		const summary = toolbar.createDiv({ cls: "glint-selection-summary" });
@@ -519,11 +559,10 @@ export class PublishChangesModal extends Modal {
 		if (!repo) return;
 		const key = this.reviewKey;
 		const manual = new Set(this.manualSelection);
-		new PublishReviewModal(this.app, this.plugin, repo, items, () => this.publish(items, repo, remote, key, manual)).open();
+		new PublishReviewModal(this.app, this.plugin, repo, items, () => this.publish(items, repo, remote, key, manual)).open(this.view);
 	}
 
 	private isHiddenByFold(bucket: Bucket, path: string): boolean {
-		if (this.search.trim()) return false;
 		let folder = "";
 		for (const part of path.split("/").slice(0, -1)) {
 			folder = folder ? `${folder}/${part}` : part;
@@ -631,13 +670,13 @@ export class PublishChangesModal extends Modal {
 			text: `${selected}/${allItems.length} selected`,
 		});
 		const actions = header.createDiv({ cls: "glint-section-actions" });
-		const selectAll = actions.createEl("button", { cls: "glint-text-button", text: "Select all" });
+		const selectAll = createButton(actions, "Select all");
 		selectAll.addEventListener("click", (event) => {
 			event.stopPropagation();
 			for (const item of allItems) this.setSelected(item.path, true);
 			void this.updateLinkedSelection(() => this.selectAndRevealAttachments(allItems.map((item) => item.path)));
 		});
-		const deselectAll = actions.createEl("button", { cls: "glint-text-button", text: "Deselect all" });
+		const deselectAll = createButton(actions, "Deselect all");
 		deselectAll.addEventListener("click", (event) => {
 			event.stopPropagation();
 			for (const item of allItems) this.setSelected(item.path, false);
@@ -667,6 +706,7 @@ export class PublishChangesModal extends Modal {
 		};
 		header.addEventListener("click", toggle);
 		header.addEventListener("keydown", (event) => {
+			if (event.target !== header) return;
 			if (event.key === "Enter" || event.key === " ") {
 				event.preventDefault();
 				toggle();
@@ -676,6 +716,7 @@ export class PublishChangesModal extends Modal {
 
 	private paintSection(handle: SectionHandle): void {
 		const collapsed = this.collapsed.has(handle.spec.bucket);
+		handle.caret.parentElement?.setAttribute("aria-expanded", String(!collapsed));
 		setIcon(handle.caret, collapsed ? "chevron-right" : "chevron-down");
 		handle.tree.empty();
 		handle.folderEls.clear();
@@ -714,7 +755,7 @@ export class PublishChangesModal extends Modal {
 			const selectedCount = child.selectedCount ?? 0;
 			const all = selectedCount === child.total;
 			const key = this.folderKey(handle.spec.bucket, child.path);
-			const collapsed = this.collapsedFolders.has(key) && !this.search.trim();
+			const collapsed = this.collapsedFolders.has(key);
 			const row = parent.createDiv({
 				cls: "glint-folder-row glint-tree-row",
 				attr: { role: "button", tabindex: "0", "aria-expanded": String(!collapsed) },
@@ -1010,6 +1051,11 @@ export class PublishChangesModal extends Modal {
 				if (item.bucket === "deleted" || item.bucket === "unchanged") this.fileStates.set(item.path, "deleted");
 			}
 			this.commitSha = result.commitSha;
+			const pending = this.plugin.settings.pendingHome;
+			if (pending?.length) {
+				this.plugin.settings.pendingHome = pending.filter(path => !items.some(item => item.path === path));
+				void this.plugin.saveSettings();
+			}
 			this.committedRepo = repo;
 			this.plugin.invalidateReviewCache();
 			this.phase = "build";
@@ -1249,12 +1295,11 @@ export class PublishChangesModal extends Modal {
 			review.addEventListener("click", () => {
 				void this.loadReview();
 			});
-		} else if (this.repoMissing) {
-			const setup = createButton(footer, "Open setup", { cta: true });
-			setup.addEventListener("click", () => {
-				this.close();
-				this.plugin.openOnboarding();
-			});
+		} else if (this.repoMissing && this.plugin.isLoggedIn && this.plugin.isSiteConfigured) {
+			createButton(footer, "Open settings", { cta: true }).onclick = () => {
+				if (!this.view) this.close();
+				this.plugin.openSettings();
+			};
 		} else if (!this.plugin.isLoggedIn || !this.plugin.isSiteConfigured) {
 			const setup = createButton(footer, "Open setup", { cta: true });
 			setup.addEventListener("click", () => {

@@ -1,4 +1,5 @@
-import { App, Modal, TFile, setIcon } from "obsidian";
+import { PublishScreen } from "./PublishView";
+import { App, TFile, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import type { RepoSettings } from "../settings";
 import { gitBlobSha } from "../publish/BlobHash";
@@ -30,7 +31,7 @@ const BUCKET_LABELS: Record<string, string> = {
 const PAGE_SIZE = 100;
 const LOAD_CONCURRENCY = 3;
 
-export class PublishReviewModal extends Modal {
+export class PublishReviewModal extends PublishScreen {
 	private entries: ReviewEntry[] = [];
 	private objectUrls: string[] = [];
 	private expanded = new Set<string>();

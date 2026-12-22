@@ -2,7 +2,7 @@ import { isMap, isSeq, parseDocument, stringify, type Document } from "yaml";
 import { BUILD_SCRIPT_PATH, CONFIG_PATH, WORKFLOW_PATH } from "../constants";
 import { isDotPath } from "../utils/paths";
 
-export const GLINT_VERSION = "v0.1.7";
+export const VERSION_PATH = ".glint-version";
 
 function explicitPublishPath(document: Document): (string | number)[] | null {
 	const plugins = document.get("plugins", true);
@@ -173,11 +173,11 @@ export function updateConfigText(
 	return document.toString();
 }
 
-export function buildSiteScript(version = GLINT_VERSION): string {
+export function buildSiteScript(version?: string): string {
 	return `#!/usr/bin/env bash
 set -euo pipefail
 
-version="\${GLINT_VERSION:-${version}}"
+${version ? `version="\${GLINT_VERSION:-${version}}"` : 'version="$(<.glint-version)"\n[[ "$version" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]'}
 releases="https://github.com/artsbymat/glint/releases"
 archive="glint-\${version}-x86_64-unknown-linux-musl.tar.gz"
 release="$releases/download/$version"
@@ -196,9 +196,9 @@ trap 'rm -rf "$work"' EXIT
 `;
 }
 
-export function buildDeployWorkflow(branch: string, contentFolder: string, incremental = true, version = GLINT_VERSION): string {
+export function buildDeployWorkflow(branch: string, contentFolder: string, incremental = true, version?: string): string {
 	const cacheDir = ".glint-cache";
-	const cachePrefix = `glint-${version}-\${{ runner.os }}-\${{ runner.arch }}-\${{ github.ref_name }}-`;
+	const cachePrefix = `glint-${version ?? "${{ hashFiles('.glint-version') }}"}-\${{ runner.os }}-\${{ runner.arch }}-\${{ github.ref_name }}-`;
 	const restore = incremental ? `
           fetch-depth: 0
       - name: Restore Glint snapshot
@@ -260,17 +260,6 @@ export function buildGitignore(): string {
 .glint-cache/
 .glint-preview-*/
 .glint/
-`;
-}
-
-export function buildPlaceholderIndex(pageTitle: string): string {
-	return `---
-title: ${JSON.stringify(pageTitle)}
----
-
-# ${pageTitle}
-
-This site is published from Obsidian with Glint Publish.
 `;
 }
 

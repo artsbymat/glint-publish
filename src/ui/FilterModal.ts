@@ -7,7 +7,6 @@ import { createButton } from "./kit";
 type FilterTab = "included" | "excluded";
 
 export class FilterModal extends Modal {
-	private tab: FilterTab = "included";
 	private search = "";
 	private included: string[];
 	private excluded: string[];
@@ -16,6 +15,7 @@ export class FilterModal extends Modal {
 		app: App,
 		private readonly plugin: GlintPublishPlugin,
 		private readonly onSave?: () => void,
+		private tab: FilterTab = "included",
 	) {
 		super(app);
 		this.included = [...plugin.settings.filters.included];
@@ -53,12 +53,9 @@ export class FilterModal extends Modal {
 		const tabs = el.createDiv({ cls: "glint-tabs", attr: { role: "tablist" } });
 		for (const value of ["included", "excluded"] as FilterTab[]) {
 			const label = value === "included" ? "Included folders" : "Excluded folders";
-			const button = tabs.createEl("button", {
-				cls: "glint-tab",
-				text: label,
-				attr: { role: "tab", "aria-selected": String(this.tab === value) },
-			});
-			button.toggleClass("is-active", this.tab === value);
+			const button = createButton(tabs, label, { cls: "glint-tab", cta: this.tab === value });
+			button.setAttribute("role", "tab");
+			button.setAttribute("aria-selected", String(this.tab === value));
 			button.addEventListener("click", () => {
 				this.tab = value;
 				this.render();

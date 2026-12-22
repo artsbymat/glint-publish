@@ -9,15 +9,16 @@ vi.mock("../src/publish/Publisher", () => ({ commitFiles: vi.fn() }));
 
 const repo = { owner: "owner", name: "notes", branch: "main", contentFolder: "content" };
 
-function service(current: string, latest: string, workflow = buildDeployWorkflow("main", "content", true, current)) {
+function service(current: string, latest: string, workflow = buildDeployWorkflow("main", "content", true, current), pinned = false) {
 	const api = {
 		getLatestGlintVersion: vi.fn().mockResolvedValue(latest),
 		getBranch: vi.fn().mockResolvedValue({ commit: { sha: "head", commit: { tree: { sha: "tree" } } } }),
 		getTree: vi.fn().mockResolvedValue({
-			tree: [BUILD_SCRIPT_PATH, WORKFLOW_PATH].map((path) => ({ path, sha: path, type: "blob" })),
+			tree: [BUILD_SCRIPT_PATH, WORKFLOW_PATH, ...(pinned ? [".glint-version"] : [])].map((path) => ({ path, sha: path, type: "blob" })),
 		}),
 		getBlob: vi.fn((_owner: string, _repo: string, sha: string) => Promise.resolve({
-			content: sha === BUILD_SCRIPT_PATH ? buildSiteScript(current) : workflow,
+			content: sha === ".glint-version" ? current + "\n" :
+				sha === BUILD_SCRIPT_PATH ? buildSiteScript(pinned ? undefined : current) : workflow,
 		})),
 	} as unknown as GitHubApi;
 	return new SiteSettingsService(api);
@@ -35,8 +36,18 @@ describe("Glint version upgrades", () => {
 
 		const files = vi.mocked(commitFiles).mock.calls[0]?.[1].upserts;
 		expect(files?.map(({ repoPath, bytes, executable }) => [repoPath, new TextDecoder().decode(bytes), executable])).toEqual([
-			[WORKFLOW_PATH, buildDeployWorkflow("main", "content", true, "v0.1.10"), undefined],
-			[BUILD_SCRIPT_PATH, buildSiteScript("v0.1.10"), true],
+			[WORKFLOW_PATH, buildDeployWorkflow("main", "content"), undefined],
+			[BUILD_SCRIPT_PATH, buildSiteScript(), true],
+			[".glint-version", "v0.1.10\n", undefined],
+		]);
+	});
+
+	it("updates only the pin after migration", async () => {
+		vi.mocked(commitFiles).mockResolvedValue({ commitSha: "updated", uploaded: 1, deleted: 0 });
+		const settings = service("v0.1.10", "v0.2.0", buildDeployWorkflow("main", "content"), true);
+		await settings.upgradeBuildVersion(repo, "head", "v0.2.0");
+		expect(vi.mocked(commitFiles).mock.calls[0]?.[1].upserts).toEqual([
+			{ repoPath: ".glint-version", bytes: new TextEncoder().encode("v0.2.0\n") },
 		]);
 	});
 

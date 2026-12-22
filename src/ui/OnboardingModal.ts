@@ -1,3 +1,4 @@
+import { chooseHome, confirmHome, homeStatus, initialHome } from "./StartHere";
 import { App, Modal, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { DEFAULT_PAGE_TITLE, GLINT_APP_INSTALL_URL } from "../constants";
@@ -51,6 +52,11 @@ export class OnboardingModal extends Modal {
 
 	private config: LoadedConfig | null = null;
 	private configCheckedFor = "";
+	private chosenHome = "";
+	private get excluded(): string[] {
+		return this.config?.exists ? ignorePatternFolders(this.config.ignorePatterns) : ["private", "templates", ...this.plugin.settings.filters.excluded];
+	}
+
 	private disableExplicitPublish = false;
 
 	private busy = false;
@@ -62,6 +68,7 @@ export class OnboardingModal extends Modal {
 	constructor(
 		app: App,
 		private readonly plugin: GlintPublishPlugin,
+		private readonly refreshSettings?: () => void,
 	) {
 		super(app);
 		this.repoName = sanitizeRepoName(app.vault.getName());
@@ -91,6 +98,7 @@ export class OnboardingModal extends Modal {
 		if (this.focusHandler) window.removeEventListener("focus", this.focusHandler);
 		this.focusHandler = null;
 		this.contentEl.empty();
+		this.refreshSettings?.();
 	}
 
 	private async loadUser(): Promise<void> {
@@ -318,15 +326,15 @@ export class OnboardingModal extends Modal {
 			cls: "glint-muted",
 			text: "Create a repository for this site or use an existing repository the app can access.",
 		});
-		const tabs = card.createDiv({ cls: "glint-tabs" });
+		const tabs = card.createDiv({ cls: "glint-tabs glint-destination-actions" });
 		for (const mode of ["create", "existing"] as const) {
-			const button = tabs.createEl("button", {
-				cls: "glint-tab",
-				text: mode === "create" ? "Create new repository" : "Use existing repository",
-			});
-			button.toggleClass("is-active", this.mode === mode);
+			const button = createButton(tabs, mode === "create" ? "Create new repository" : "Use existing repository",
+				{ cls: "glint-tab", cta: this.mode === mode });
 			button.addEventListener("click", () => {
 				this.mode = mode;
+				this.config = null;
+				this.configCheckedFor = "";
+				this.disableExplicitPublish = false;
 				this.error = "";
 				this.render();
 				if (mode === "existing") void this.loadRepos();
@@ -490,6 +498,7 @@ export class OnboardingModal extends Modal {
 		this.baseUrl = defaultBaseUrl(repo.owner.login, repo.name);
 		this.pageTitle = this.pageTitle || repo.name;
 		this.config = null;
+		this.disableExplicitPublish = false;
 		this.configCheckedFor = "";
 	}
 
@@ -551,6 +560,7 @@ export class OnboardingModal extends Modal {
 		branch.value = this.branch;
 		branch.addEventListener("input", () => {
 			this.branch = branch.value;
+			this.configCheckedFor = "";
 		});
 		const folderField = fields.createDiv({ cls: "glint-field" });
 		folderField.createEl("label", { text: "Content folder" });
@@ -590,10 +600,19 @@ export class OnboardingModal extends Modal {
 			info.createSpan({ text: "No glint.config.yaml yet. Setup will add one." });
 		}
 
+		const status = homeStatus(this.plugin);
+		if (status.conflict) card.createDiv({ cls: "glint-callout is-warning", text: status.warning });
+		else if (!status.root) {
+			const field = card.createDiv({ cls: "glint-start-here" });
+			field.createEl("strong", { text: "Start here" });
+			field.createSpan({ text: status.path || this.chosenHome || "Select the homepage for your site." });
+			if (!status.path) createButton(field, "Choose note", { icon: "search" }).onclick = () =>
+				chooseHome(this.plugin, this.excluded, path => { this.chosenHome = path; this.render(); });
+		}
 		const note = card.createDiv({ cls: "glint-callout" });
 		setIcon(note.createSpan({ cls: "glint-callout-icon" }), "shield");
 		note.createSpan({
-			text: "Notes are synced as-is. Frontmatter is never rewritten; publish: false and draft: true hide notes.",
+			text: "Setup publishes your homepage and its linked attachments. Only the selected homepage’s permalink may change.",
 		});
 	}
 
@@ -608,14 +627,16 @@ export class OnboardingModal extends Modal {
 				branch: this.branch,
 				contentFolder: this.contentFolder,
 			};
-			this.config = await this.plugin.siteSettings.load(tempRepo);
+			const config = await this.plugin.siteSettings.load(tempRepo);
+			if (key !== this.configCheckedFor) return;
+			this.config = config;
 			if (this.config.exists) {
 				this.pageTitle = this.config.pageTitle || this.pageTitle;
 				this.baseUrl = this.config.baseUrl || this.baseUrl;
 			}
 			this.render();
 		} catch (error) {
-			this.configCheckedFor = "";
+			this.config = null;
 			this.error = error instanceof Error ? error.message : String(error);
 			this.render();
 		}
@@ -672,18 +693,26 @@ export class OnboardingModal extends Modal {
 				commit.createEl("code", { text: this.setupResult.commitSha.slice(0, 7) });
 			}
 		}
-		if (!this.busy && !this.setupResult) {
-			createButton(card, "Start setup", { cta: true, icon: "play" }).addEventListener("click", () => {
-				void this.runSetup();
-			});
-		}
 	}
 
 	private async runSetup(): Promise<void> {
-		if (this.busy || this.setupResult) return;
+		if (this.busy || this.setupResult || (this.plugin.isLoggedIn && this.plugin.isSiteConfigured)) return;
 		let repo = this.mode === "create" ? this.createdRepo : this.selectedRepo;
 		if (!this.contentFolder || this.contentFolder === "." || this.contentFolder.includes("..")) {
 			this.error = "Enter a content folder inside the repository, such as content.";
+			this.render();
+			return;
+		}
+		const path = homeStatus(this.plugin).path || this.chosenHome;
+		let homepage: Awaited<ReturnType<typeof initialHome>>;
+		this.busy = true;
+		try {
+			homepage = await initialHome(this.plugin, path, this.excluded, this.contentFolder);
+			if (this.closed) return;
+		} catch (error) {
+			this.busy = false;
+			this.error = error instanceof Error ? error.message : String(error);
+			this.step = 3;
 			this.render();
 			return;
 		}
@@ -721,6 +750,8 @@ export class OnboardingModal extends Modal {
 		this.render();
 		try {
 			const result = await this.plugin.onboarding.setup({
+				homepage,
+				confirmReplacement: message => confirmHome(this.app, message),
 				repo: repo,
 				branch: this.branch,
 				contentFolder: this.contentFolder,
@@ -730,6 +761,12 @@ export class OnboardingModal extends Modal {
 				configDir: this.app.vault.configDir,
 			});
 			this.setupResult = result;
+			this.plugin.settings.homepage = { path, previous: homepage.previous };
+			try {
+				await homepage.save(homepage.before, homepage.text);
+			} catch {
+				result.warnings.push(`GitHub was updated. Set permalink: /index manually in ${path} before publishing again.`);
+			}
 			this.setupRows = [
 				...(this.mode === "create" ? [{ label: "Created repository", state: "done" as const }] : []),
 				this.pagesRow(result.pagesEnabled),
@@ -818,7 +855,7 @@ export class OnboardingModal extends Modal {
 			case 3:
 				return "Set up site";
 			case 4:
-				return this.setupResult ? "Done" : "Start setup";
+				return this.setupResult ? "Done" : this.error ? "Retry" : "Start setup";
 		}
 	}
 
@@ -833,6 +870,7 @@ export class OnboardingModal extends Modal {
 				return Boolean(this.repoName.trim());
 			case 3:
 				return (
+					!homeStatus(this.plugin).conflict && Boolean(homeStatus(this.plugin).path || this.chosenHome) &&
 					Boolean(this.pageTitle.trim()) &&
 					Boolean(this.branch.trim()) &&
 					Boolean(this.contentFolder.trim()) &&

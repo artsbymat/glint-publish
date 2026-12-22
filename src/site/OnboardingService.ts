@@ -4,12 +4,14 @@ import { bytesToBase64 } from "../utils/format";
 import { commitFiles, PublishUpsert } from "../publish/Publisher";
 import {
 	buildGitignore,
-	buildPlaceholderIndex,
+	VERSION_PATH,
 	readConfigValues,
 	setupFiles,
 	updateConfigText,
 } from "./GlintProject";
-import { fetchRemoteContent } from "./RemoteTree";
+import { HOME, inspectNote, ROOT } from "./Homepage";
+import { gitBlobSha } from "../publish/BlobHash";
+import { fetchRemoteContent, readBlobText } from "./RemoteTree";
 
 export interface PagesResult {
 	enabled: boolean;
@@ -26,6 +28,8 @@ export interface SetupRequest {
 	baseUrl: string;
 	disableExplicitPublish: boolean;
 	configDir?: string;
+	homepage: { path: string; text: string; attachments: { repoPath: string; bytes: Uint8Array }[] };
+	confirmReplacement: (message: string) => Promise<boolean>;
 }
 
 export interface SetupResult {
@@ -129,7 +133,11 @@ export class OnboardingService {
 		if (remote.config && !existingConfig) {
 			throw new Error(`${CONFIG_PATH} is not valid YAML. Fix it in the repository, then try again.`);
 		}
+		const { path, text, attachments } = request.homepage;
 		if (existingConfig?.explicitPublish && !request.disableExplicitPublish) {
+			if (inspectNote(text).fields.publish !== true) {
+				throw new Error("Add publish: true to the homepage or turn off explicit-publish.");
+			}
 			warnings.push(
 				"explicit-publish is enabled. Glint will hide notes without publish: true until it is turned off.",
 			);
@@ -165,15 +173,40 @@ export class OnboardingService {
 			}
 		}
 
-		const hasContentFile = [...remote.repoPaths].some((path) =>
-			path.startsWith(`${request.contentFolder}/`),
-		);
-		if (!hasContentFile && !upserts.some((file) => file.repoPath.startsWith(`${request.contentFolder}/`))) {
-			upserts.push({
-				repoPath: `${request.contentFolder}/index.md`,
-				bytes: new TextEncoder().encode(buildPlaceholderIndex(request.pageTitle)),
-			});
-			createdFiles.push(`${request.contentFolder}/index.md`);
+		if (!remote.repoPaths.has(BUILD_SCRIPT_PATH) && !remote.repoPaths.has(VERSION_PATH)) {
+			const version = await this.api.getLatestGlintVersion();
+			upserts.push({ repoPath: VERSION_PATH, bytes: new TextEncoder().encode(version + "\n") });
+			createdFiles.push(VERSION_PATH);
+		}
+		const prefix = request.contentFolder + "/";
+		const deletions: string[] = [];
+		const replacements: string[] = [];
+		const encode = (value: string) => new TextEncoder().encode(value);
+		for (const [other, file] of remote.files) {
+			if (other === path || !other.endsWith(".md")) continue;
+			if (other === ROOT) {
+				deletions.push(prefix + other);
+				replacements.push("Remove the repository homepage " + prefix + other);
+				continue;
+			}
+			const blob = await this.api.getBlob(owner, name, file.blobSha);
+			const body = readBlobText(blob);
+			if (!body.includes("permalink")) continue;
+			const note = inspectNote(body);
+			if (note.permalink === HOME) {
+				replacements.push("Remove permalink: /index from " + prefix + other);
+				upserts.push({ repoPath: prefix + other, bytes: encode(note.change(null)) });
+			}
+		}
+		for (const file of [{ repoPath: prefix + path, bytes: encode(text) }, ...attachments]) {
+			const existing = remote.files.get(file.repoPath.slice(prefix.length));
+			if (existing && existing.blobSha === await gitBlobSha(file.bytes)) continue;
+			if (existing) replacements.push("Overwrite " + file.repoPath);
+			else createdFiles.push(file.repoPath);
+			upserts.push(file);
+		}
+		if (replacements.length && !await request.confirmReplacement(replacements.join("\n"))) {
+			throw new Error("Setup cancelled. Repository content was preserved.");
 		}
 
 		const pages = earlyPages?.enabled ? earlyPages : await this.ensurePages(owner, name);
@@ -182,7 +215,7 @@ export class OnboardingService {
 		}
 
 		let commitSha: string | null = null;
-		if (upserts.length > 0) {
+		if (upserts.length > 0 || deletions.length > 0) {
 			const result = await commitFiles(this.api, {
 				owner,
 				repo: name,
@@ -191,7 +224,7 @@ export class OnboardingService {
 				baseTreeSha: remote.baseTreeSha,
 				message: SETUP_MESSAGE,
 				upserts,
-				deletions: [],
+				deletions,
 			});
 			commitSha = result.commitSha;
 		}

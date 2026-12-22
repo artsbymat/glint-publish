@@ -1,5 +1,6 @@
 import { GitHubApi, GitHubBlob } from "../github/GitHubApi";
 import { BUILD_SCRIPT_PATH, CONFIG_PATH, WORKFLOW_PATH } from "../constants";
+import { VERSION_PATH } from "./GlintProject";
 import { RemoteFile } from "../publish/DiffEngine";
 import { isDotPath, toVaultPath } from "../utils/paths";
 import { base64ToText } from "./base64Text";
@@ -44,7 +45,7 @@ export async function fetchRemoteContent(
 	for (const entry of tree.tree) {
 		if (entry.type !== "blob") continue;
 		repoPaths.add(entry.path);
-		if (entry.path === BUILD_SCRIPT_PATH || entry.path === WORKFLOW_PATH) {
+		if (entry.path === BUILD_SCRIPT_PATH || entry.path === WORKFLOW_PATH || entry.path === VERSION_PATH) {
 			buildFiles.set(entry.path, entry.sha);
 		}
 		if (entry.path === CONFIG_PATH) {

@@ -1,4 +1,4 @@
-import { setIcon, setTooltip } from "obsidian";
+import { ButtonComponent, setIcon, setTooltip } from "obsidian";
 import { nextCheckedState } from "../utils/toggle";
 
 export function createButton(
@@ -6,7 +6,8 @@ export function createButton(
 	label: string,
 	options: { cta?: boolean; warning?: boolean; icon?: string; tooltip?: string; cls?: string } = {},
 ): HTMLButtonElement {
-	const button = parent.createEl("button", { cls: "glint-button" });
+	const button = new ButtonComponent(parent).buttonEl;
+	button.addClass("glint-button");
 	if (options.cta) button.addClass("mod-cta");
 	if (options.warning) button.addClass("mod-warning");
 	if (options.cls) button.addClass(options.cls);
@@ -22,7 +23,9 @@ export function createIconButton(
 	label: string,
 	cls = "clickable-icon",
 ): HTMLButtonElement {
-	const button = parent.createEl("button", { cls, attr: { "aria-label": label } });
+	const button = new ButtonComponent(parent).buttonEl;
+	button.addClass(cls);
+	button.setAttribute("aria-label", label);
 	button.addClass("glint-icon-button");
 	setIcon(button, icon);
 	setTooltip(button, label);

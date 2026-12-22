@@ -28,6 +28,8 @@ export interface GlintPublishSettings {
 	filters: FilterSettings;
 	user?: CachedUser;
 	siteCache?: SiteCache;
+	homepage?: { path: string; previous: string | null };
+	pendingHome?: string[];
 }
 
 export const EMPTY_REPO: RepoSettings = {
@@ -44,6 +46,11 @@ export function normalizeSettings(raw: unknown): GlintPublishSettings {
 		typeof data.filters === "object" && data.filters !== null ? data.filters : {};
 	return {
 		schemaVersion: 1,
+		homepage: typeof data.homepage?.path === "string" ? {
+			path: data.homepage.path,
+			previous: typeof data.homepage.previous === "string" ? data.homepage.previous : null,
+		} : undefined,
+		pendingHome: Array.isArray(data.pendingHome) ? data.pendingHome.filter(path => typeof path === "string") : [],
 		repo: {
 			owner: typeof repo.owner === "string" ? repo.owner : "",
 			name: typeof repo.name === "string" ? repo.name : "",
@@ -103,6 +110,7 @@ export function clearSession(settings: GlintPublishSettings): GlintPublishSettin
 		user: undefined,
 		repo: { ...EMPTY_REPO },
 		siteCache: undefined,
+		pendingHome: [],
 		filters: { ...settings.filters, excluded: [], excludedOverridden: false },
 	};
 }

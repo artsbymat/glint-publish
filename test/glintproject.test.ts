@@ -103,7 +103,7 @@ describe("glint.config.yaml", () => {
 describe("setup templates", () => {
 	it("pins the build script to a release and verifies checksums", () => {
 		const script = buildSiteScript();
-		expect(script).toContain("version=\"${GLINT_VERSION:-v0.1.7}\"");
+		expect(script).toContain(".glint-version");
 		expect(script).toContain("sha256sum --check");
 		expect(script).toContain('glint" build');
 	});

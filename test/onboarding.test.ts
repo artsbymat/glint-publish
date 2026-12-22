@@ -16,6 +16,7 @@ vi.mock("../src/publish/Publisher", () => ({
 
 function apiStub(overrides: Partial<GitHubApi> = {}): GitHubApi {
 	return {
+		getLatestGlintVersion: vi.fn().mockResolvedValue("v0.1.10"),
 		createRepo: vi.fn(),
 		getPages: vi.fn().mockResolvedValue(null),
 		enablePages: vi.fn().mockResolvedValue({ html_url: "https://owner.github.io/repo" }),
@@ -170,7 +171,31 @@ describe("setup", () => {
 		pageTitle: "Notes",
 		baseUrl: "owner.github.io/notes",
 		disableExplicitPublish: false,
+		homepage: { path: "index.md", text: "Hello", attachments: [] },
+		confirmReplacement: async () => false,
 	};
+
+	it("stops before committing if the first release lookup fails", async () => {
+		vi.mocked(fetchRemoteContent).mockResolvedValueOnce(remoteContent());
+		const api = apiStub({ getLatestGlintVersion: vi.fn().mockRejectedValue(new Error("Offline")) });
+		await expect(service(api).setup(request)).rejects.toThrow("Offline");
+		expect(commitFiles).not.toHaveBeenCalled();
+	});
+
+	it("requires confirmation before replacing an existing index and respects a saved pin", async () => {
+		const remote = remoteContent();
+		remote.files.set("index.md", { path: "index.md", blobSha: "original" });
+		remote.repoPaths.add(".glint-version");
+		vi.mocked(fetchRemoteContent).mockResolvedValueOnce(remote);
+		const api = apiStub();
+		const confirmReplacement = vi.fn().mockResolvedValue(false);
+		await expect(service(api).setup({ ...request, confirmReplacement,
+			homepage: { ...request.homepage, path: "Start.md" },
+		})).rejects.toThrow("cancelled");
+		expect(confirmReplacement).toHaveBeenCalledWith(expect.stringContaining("content/index.md"));
+		expect(api.getLatestGlintVersion).not.toHaveBeenCalled();
+		expect(commitFiles).not.toHaveBeenCalled();
+	});
 
 	it("initializes an empty repository without publishing, then pushes the Glint workflow", async () => {
 		const steps: string[] = [];
@@ -191,7 +216,7 @@ describe("setup", () => {
 		vi.mocked(commitFiles).mockImplementationOnce(async (_api, commit) => {
 			steps.push(commit.message);
 			expect(commit.upserts.map((file) => file.repoPath)).toEqual([
-				"glint.config.yaml", "scripts/build-site.sh", ".github/workflows/deploy.yml", "content/index.md",
+				"glint.config.yaml", "scripts/build-site.sh", ".github/workflows/deploy.yml", ".glint-version", "content/index.md",
 			]);
 			return { commitSha: "setup", uploaded: 4, deleted: 0 };
 		});
@@ -241,6 +266,8 @@ describe("setup", () => {
 			pageTitle: "Notes",
 			baseUrl: "owner.github.io/notes",
 			disableExplicitPublish: false,
+			homepage: { path: "index.md", text: "Hello", attachments: [] },
+			confirmReplacement: async () => false,
 		});
 
 		expect(calls).toEqual(["pages", "commit"]);
@@ -284,6 +311,8 @@ describe("setup", () => {
 			pageTitle: "Notes",
 			baseUrl: "owner.github.io/notes",
 			disableExplicitPublish: false,
+			homepage: { path: "index.md", text: "Hello", attachments: [] },
+			confirmReplacement: async () => false,
 		});
 
 		expect(api.updatePages).toHaveBeenCalledWith("owner", "notes");
