@@ -44,7 +44,9 @@ Open **Publish changes** to compare the repository branch with your vault.
 - **Add linked** follows links to eligible notes, canvases, bases, and media. Automatically selected media follow the notes that reference them.
 - **Publish current file** starts the review with that file and its eligible attachments selected. Go back to selection to adjust the list.
 
-**Review and publish** shows the destination and each planned update or removal. The plugin validates the bytes it uploads against the reviewed files and pushes one commit. If the selected local content or the remote branch changes, the plugin reloads the comparison and asks you to confirm again.
+Saving filters retains eligible manual selections for the same destination. A file that becomes excluded will never be selected for removal automatically.
+
+**Review and publish** shows the repository, branch, content folder and each planned update or removal. The confirmation button shows how many files will be published or removed. The plugin validates the bytes it uploads against the reviewed files and pushes one commit. If the selected local content or the remote branch changes, the plugin reloads the comparison and asks you to confirm again.
 
 The dialog shows the commit SHA and the separate GitHub Actions deploy status. If the deploy fails, open the workflow run to diagnose or rerun it. You can close the dialog while the status bar follows the deploy.
 
@@ -69,7 +71,7 @@ If an existing repository enables the `explicit-publish` plugin, Glint hides not
 
 ## Site settings
 
-`glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. Branch and content folder stay local to the vault. Use **Start here → Change** to switch homepages locally. Move or rename a root `index.md` first. Review the old and new notes together in **Publish changes**.
+`glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. Branch and content folder stay local to the vault. Use **Start here → Change** to switch homepages locally. Move or rename a root `index.md` first. Review the old and new notes together in **Publish changes**. If the replacement homepage is missing or excluded, restore it or adjust filters first. For an old homepage that is missing locally, choose **Remove from site** explicitly.
 
 
 Setup records the latest stable release in `.glint-version`. Builds use that version until you run **Settings → Glint Publish → Check for upgrade** and confirm **Commit upgrade**. For older standard projects, this also migrates the build script and workflow to read the pin. Review customized build files manually.

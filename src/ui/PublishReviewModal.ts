@@ -1,3 +1,4 @@
+import { isRemovalBucket, publishPlan } from "../publish/PublishPlan";
 import { PublishScreen } from "./PublishView";
 import { App, TFile, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
@@ -45,6 +46,7 @@ export class PublishReviewModal extends PublishScreen {
 		private readonly repo: RepoSettings,
 		private readonly items: DiffItem[],
 		private readonly onPublish?: () => Promise<void>,
+		private readonly homepage: ReadonlySet<string> = new Set(),
 	) {
 		super(app);
 	}
@@ -133,16 +135,29 @@ export class PublishReviewModal extends PublishScreen {
 		const el = this.contentEl;
 		const scroll = el.querySelector(".glint-review-list")?.scrollTop ?? 0;
 		el.empty();
+		for (const url of this.objectUrls) URL.revokeObjectURL(url);
+		this.objectUrls = [];
 		if (this.onPublish) this.renderSummary(el);
 
 		if (this.items.length > 1) this.renderExpand(el);
 
 		const list = el.createDiv({ cls: "glint-review-list" });
 		const visible = this.entries;
+		let previousGroup = "";
 		const limit = Math.min(visible.length, this.page * PAGE_SIZE);
 		for (let index = 0; index < limit; index += 1) {
 			const entry = visible[index];
-			if (entry) this.renderEntry(list, entry);
+			if (!entry) continue;
+			if (this.onPublish) {
+				const group = this.homepage.has(entry.item.path) ? "Homepage changes"
+					: isRemovalBucket(entry.item.bucket) ? "Remove from site" : "Uploads";
+				if (group !== previousGroup) {
+					list.createEl("h4", { cls: "glint-review-group", text: group });
+					if (group === "Homepage changes") list.createDiv({ cls: "glint-muted", text: "These changes switch the site homepage together." });
+					previousGroup = group;
+				}
+			}
+			this.renderEntry(list, entry);
 		}
 		if (visible.length > limit) {
 			const more = list.createDiv({ cls: "glint-review-more" });
@@ -189,21 +204,13 @@ export class PublishReviewModal extends PublishScreen {
 
 	private renderSummary(el: HTMLElement): void {
 		const summary = el.createDiv({ cls: "glint-review-summary" });
-		const counts = new Map<string, number>();
-		for (const entry of this.entries) {
-			const key = BUCKET_LABELS[entry.item.bucket] ?? entry.item.bucket;
-			counts.set(key, (counts.get(key) ?? 0) + 1);
-		}
-		const parts: string[] = [];
-		for (const [bucket, count] of counts) {
-			parts.push(`${count} ${bucket}`.toLowerCase());
-		}
-		if (!this.view) summary.createDiv({
+		const plan = publishPlan(this.items);
+		summary.createDiv({
 			cls: "glint-review-title",
 			text: `${this.repo.owner}/${this.repo.name} · ${this.repo.branch} · ${this.repo.contentFolder}/`,
 		});
-		summary.createDiv({ cls: "glint-muted", text: this.view ? [this.fileCount, ...parts].join(" · ") : parts.join(" · ") });
-		if (counts.has("Remove from site")) {
+		summary.createDiv({ cls: "glint-muted", text: plan.summary });
+		if (plan.removals) {
 			summary.createDiv({
 				cls: "glint-muted",
 				text: "Selected removals delete files from the branch. Local files stay in your vault.",
@@ -251,7 +258,7 @@ export class PublishReviewModal extends PublishScreen {
 		const folder = parentFolder(item.path);
 		if (folder) label.createSpan({ cls: "glint-row-path", text: folder });
 		if (!this.onPublish && !entry.localBytes && entry.remoteBytes) createBadge(head, "Live", "unchanged");
-		else if (this.onPublish && (!this.view || !entry.diff || item.bucket === "deleted" || item.bucket === "unchanged")) {
+		else if (this.onPublish && (!this.view || !entry.diff || isRemovalBucket(item.bucket))) {
 			createBadge(head, BUCKET_LABELS[item.bucket] ?? item.bucket, item.bucket);
 		}
 		const stats = head.createSpan({ cls: "glint-review-stats" });
@@ -345,14 +352,16 @@ export class PublishReviewModal extends PublishScreen {
 
 	private renderImages(card: HTMLElement, entry: ReviewEntry): void {
 		const grid = card.createDiv({ cls: "glint-compare-images" });
-		const local = grid.createDiv({ cls: "glint-compare-image" });
-		local.createEl("h4", { text: "Local" });
-		if (entry.localBytes) {
-			local.createEl("img", {
-				attr: { src: this.objectUrl(entry.localBytes, entry.item.path), alt: "Local version" },
-			});
-		} else {
-			local.createEl("p", { cls: "glint-muted", text: entry.item.bucket === "deleted" || entry.item.bucket === "unchanged" ? "Removed by this publish" : "Missing locally" });
+		if (this.onPublish || entry.localBytes) {
+			const local = grid.createDiv({ cls: "glint-compare-image" });
+			local.createEl("h4", { text: "Local" });
+			if (entry.localBytes) {
+				local.createEl("img", {
+					attr: { src: this.objectUrl(entry.localBytes, entry.item.path), alt: "Local version" },
+				});
+			} else {
+				local.createEl("p", { cls: "glint-muted", text: "Removed from the site only. Local files stay in your vault." });
+			}
 		}
 		const live = grid.createDiv({ cls: "glint-compare-image" });
 		live.createEl("h4", { text: "Live on GitHub" });
@@ -365,17 +374,14 @@ export class PublishReviewModal extends PublishScreen {
 		}
 	}
 
-	private get fileCount(): string {
-		return this.items.length === 1 ? "1 file" : `${this.items.length} files`;
-	}
-
 	private renderFooter(el: HTMLElement): void {
 		const footer = el.createDiv({ cls: "glint-review-footer" });
 		if (!this.view) {
 			footer.createSpan({ cls: "glint-muted glint-footer-note", text: "Nothing is uploaded until you publish." });
 			createButton(footer, "Back to selection").onclick = () => this.close();
 		}
-		const publish = createButton(footer, this.view ? "Publish " + this.fileCount : "Publish now", { cta: true });
+		const plan = publishPlan(this.items);
+		const publish = createButton(footer, plan.action, { cta: !plan.removals, warning: Boolean(plan.removals) });
 		publish.onclick = () => {
 			this.close();
 			void this.onPublish?.();

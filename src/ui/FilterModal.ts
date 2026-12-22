@@ -54,7 +54,7 @@ export class FilterModal extends PublishScreen {
 		el.empty();
 		el.createEl("p", {
 			cls: "glint-muted",
-			text: "Frontmatter publish and draft flags always win. Excluded folders beat included folders; unlisted folders are unchecked by default.",
+			text: "Drafts, publish: false and excluded folders take priority. Included folders and publish: true select new notes by default.",
 		});
 		if (this.ignored.length) el.createEl("p", {
 			cls: "glint-muted", text: "Glint build ignores: " + this.ignored.join(", "),

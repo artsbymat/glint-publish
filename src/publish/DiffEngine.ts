@@ -146,14 +146,6 @@ export function sectionEntries(budget: DiffBudget): Array<[Bucket, DiffItem[]]> 
 	];
 }
 
-export function pendingHomepageUploads(budget: DiffBudget, pending: readonly string[] = [], quickPath?: string): string[] {
-	if (quickPath && !pending.includes(quickPath)) return [];
-	return pending.filter(path => {
-		const item = findItem(budget, path);
-		return item && (item.bucket === "new" || item.bucket === "changed") && item.resolved !== "excluded";
-	});
-}
-
 export function defaultSelection(budget: DiffBudget): Set<string> {
 	const selected = new Set<string>();
 	for (const items of Object.values(budget) as DiffItem[][]) {

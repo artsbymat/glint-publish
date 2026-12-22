@@ -1,3 +1,4 @@
+import { pendingHomepageUploads } from "../src/publish/HomepageChanges";
 import { describe, expect, it } from "vitest";
 import {
 	LocalFile,
@@ -5,7 +6,6 @@ import {
 	bucketTotal,
 	classifyFiles,
 	defaultSelection,
-	pendingHomepageUploads,
 	findItem,
 	hasPath,
 	selectionSummary,

@@ -1924,3 +1924,32 @@
 .glint-publish-screen .glint-deploy-details + .glint-publish-footer .glint-button {
 	flex: none;
 }
+
+.glint-review-title,
+.glint-home-group {
+	overflow-wrap: anywhere;
+}
+
+.glint-home-group {
+	max-height: 20vh;
+	overflow-y: auto;
+	padding: var(--size-4-2);
+	background: var(--background-secondary);
+	border-radius: var(--radius-s);
+	font-size: var(--font-ui-small);
+}
+
+.glint-review-group {
+	margin: var(--size-4-2) 0;
+	font-size: var(--font-ui-small);
+}
+
+.glint-compare-images > :only-child {
+	grid-column: 1 / -1;
+}
+
+.glint-publish-screen .glint-file-label .glint-row-reason {
+	display: block;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}

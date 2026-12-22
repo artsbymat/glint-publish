@@ -1,3 +1,7 @@
+import { PublishFileTree, FolderNode, buildTree, tallyTree, collectPaths, updateCheckbox } from "./PublishFileTree";
+import { PublishSelection } from "../publish/PublishSelection";
+import { homepageChanges, pendingHomepageUploads } from "../publish/HomepageChanges";
+import { isRemovalBucket, publishPlan } from "../publish/PublishPlan";
 import { PublishScreen } from "./PublishView";
 import { homeStatus } from "./StartHere";
 import { App, Menu, Notice, TFile, setIcon } from "obsidian";
@@ -12,7 +16,7 @@ import {
 	DiffItem,
 	classifyFiles,
 	defaultSelection,
-	pendingHomepageUploads,
+	bucketTotal,
 	findItem,
 	hasPath,
 } from "../publish/DiffEngine";
@@ -43,15 +47,6 @@ const SECTIONS: SectionSpec[] = [
 
 const PROGRESS_ROWS = 200;
 
-interface FolderNode {
-	name: string;
-	path: string;
-	children: Map<string, FolderNode>;
-	files: DiffItem[];
-	total?: number;
-	selectedCount?: number;
-}
-
 interface SectionHandle {
 	spec: SectionSpec;
 	checkbox?: HTMLButtonElement;
@@ -63,7 +58,7 @@ interface SectionHandle {
 	limit: number;
 	drawn: number;
 	folderEls: Map<string, { node: FolderNode; checkbox: HTMLButtonElement; countEl: HTMLElement }>;
-	fileEls: Map<string, HTMLButtonElement>;
+	fileEls: Map<string, { checkbox: HTMLButtonElement; reason: HTMLElement; item: DiffItem }>;
 }
 
 interface BranchHandle {
@@ -80,32 +75,15 @@ export class PublishChangesModal extends PublishScreen {
 	private phase: Phase = "loading";
 	private budget: DiffBudget | null = null;
 	private remote: RemoteContent | null = null;
-	private selected = new Set<string>();
-	private attachmentSources = new Map<string, Set<string>>();
-	private manualSelection = new Set<string>();
-	private omittedAttachments = new Set<string>();
+	private selection = new PublishSelection();
+	private get selected() { return this.selection.paths; }
 	private resolvingLinks = 0;
 	private reviewKey = "";
 	private reviewedRepo: RepoSettings | null = null;
 	private restoreSelection: { items: readonly DiffItem[]; manual: ReadonlySet<string> } | null = null;
 	private changedSinceReview = new Set<string>();
-	private normalSections = new Set<Bucket>();
-	private normalFolders = new Set<string>();
-	private searchSections = new Set<Bucket>();
-	private searchFolders = new Set<string>();
-
-	private get collapsed() {
-		return this.search.trim() ? this.searchSections : this.normalSections;
-	}
-
-	private get collapsedFolders() {
-		return this.search.trim() ? this.searchFolders : this.normalFolders;
-	}
-
-	private folderKey(bucket: Bucket, path: string): string {
-		return `${bucket}:${path}`;
-	}
-	private search = "";
+	private readonly tree = new PublishFileTree();
+	private completed = "";
 	private error = "";
 	private loadingText = "Reading the live site…";
 	private loadRatio = 0;
@@ -158,10 +136,11 @@ export class PublishChangesModal extends PublishScreen {
 
 	refresh(): void {
 		this.plugin.invalidateReviewCache();
-		void this.loadReview();
+		this.error = "";
+		void this.loadReview(true);
 	}
 
-	private async loadReview(): Promise<void> {
+	private async loadReview(preserve = false): Promise<void> {
 		this.phase = "loading";
 		this.repoMissing = false;
 		this.loadRatio = 0;
@@ -181,6 +160,9 @@ export class PublishChangesModal extends PublishScreen {
 			return;
 		}
 		const repo = { ...this.plugin.settings.repo };
+		const previous = preserve && this.reviewedRepo?.owner === repo.owner &&
+			this.reviewedRepo.name === repo.name && this.reviewedRepo.branch === repo.branch &&
+			this.reviewedRepo.contentFolder === repo.contentFolder ? this.budget : null;
 		this.reviewedRepo = repo;
 		const cacheKey = this.plugin.reviewCacheKey();
 		this.reviewKey = cacheKey;
@@ -233,7 +215,10 @@ export class PublishChangesModal extends PublishScreen {
 				}
 				this.restoreSelection = null;
 			}
+			const before = this.selected;
+			const preserved = previous && !restoring ? this.selection.refresh(previous, budget) : null;
 			this.applyBudget(this.remote, budget, selection);
+			if (preserved) this.selection = preserved;
 			this.collapseDefaults();
 			this.plugin.reviewCache = {
 				key: cacheKey,
@@ -244,13 +229,19 @@ export class PublishChangesModal extends PublishScreen {
 			};
 			const quickReview = this.quickPath ? await this.prepareQuickSelection() : false;
 			if (restoring) {
-				this.manualSelection = new Set([...this.selected].filter((path) => restoring.manual.has(path)));
+				for (const path of this.selected) if (!restoring.manual.has(path)) this.selection.manual.delete(path);
 				await this.selectLinkedPaths([...this.selected], { existingOnly: true });
 				for (const path of this.selected) {
-					if (!this.manualSelection.has(path) && !this.attachmentSources.has(path)) this.selected.delete(path);
+					if (!this.selection.manual.has(path) && !this.selection.isReferenced(path)) this.selected.delete(path);
 				}
 			} else if (!quickReview) {
 				await this.selectReferencedAttachments();
+			}
+			if (preserved) {
+				const dropped = [...before].filter(path => !this.selected.has(path));
+				const added = [...this.selected].filter(path => !before.has(path));
+				if (dropped.length || added.length) new Notice("Selection updated. " + dropped.length +
+					" deselected, " + added.length + " added. Review the list before publishing.");
 			}
 			this.finishReview(budget);
 			if (quickReview && !this.destroyed) this.openReview();
@@ -273,7 +264,7 @@ export class PublishChangesModal extends PublishScreen {
 	private finishReview(budget: DiffBudget): void {
 		for (const section of SECTIONS) {
 			if (budget[section.bucket].some((item) => this.changedSinceReview.has(item.path))) {
-				this.collapsed.delete(section.bucket);
+				this.tree.collapsed.delete(section.bucket);
 			}
 		}
 		this.phase = SECTIONS.some(({ bucket }) => budget[bucket].length > 0) ? "review" : "empty";
@@ -283,10 +274,7 @@ export class PublishChangesModal extends PublishScreen {
 	private applyBudget(remote: RemoteContent, budget: DiffBudget, selected: Set<string>): void {
 		this.remote = remote;
 		this.budget = budget;
-		this.selected = selected;
-		this.manualSelection = new Set(selected);
-		this.attachmentSources.clear();
-		this.omittedAttachments.clear();
+		this.selection = new PublishSelection(selected);
 	}
 
 	private async branchUnchanged(remote: RemoteContent, repo: { owner: string; name: string; branch: string }): Promise<boolean> {
@@ -303,9 +291,7 @@ export class PublishChangesModal extends PublishScreen {
 		this.quickPath = null;
 		if (!path || !this.budget) return false;
 		const item = findItem(this.budget, path);
-		this.selected.clear();
-		this.manualSelection.clear();
-		this.attachmentSources.clear();
+		this.selection = new PublishSelection();
 		if (!item || item.resolved === "excluded" || item.bucket === "deleted") {
 			new Notice("This file is unavailable for publishing. Check its frontmatter and folder filters.");
 			return false;
@@ -314,29 +300,12 @@ export class PublishChangesModal extends PublishScreen {
 			new Notice("This file already matches the repository. Use the file menu to remove it from the site.");
 			return false;
 		}
-		this.setSelected(path, true);
+		this.selection.set(path, true);
 		for (const related of pendingHomepageUploads(this.budget, this.plugin.settings.pendingHome, path)) {
-			this.setSelected(related, true);
+			this.selection.set(related, true);
 		}
 		await this.selectReferencedAttachments();
 		return true;
-	}
-
-	private setSelected(path: string, selected: boolean): void {
-		if (selected) {
-			this.manualSelection.add(path);
-			this.omittedAttachments.delete(path);
-			this.selected.add(path);
-			return;
-		}
-		this.manualSelection.delete(path);
-		if (this.attachmentSources.has(path)) this.omittedAttachments.add(path);
-		this.selected.delete(path);
-		for (const [attachment, sources] of this.attachmentSources) {
-			if (!sources.delete(path) || sources.size > 0) continue;
-			this.attachmentSources.delete(attachment);
-			if (!this.manualSelection.has(attachment)) this.selected.delete(attachment);
-		}
 	}
 
 	private async selectLinkedPaths(
@@ -362,16 +331,8 @@ export class PublishChangesModal extends PublishScreen {
 				if (item.resolved === "excluded") continue;
 				if (!options.includeNotes && item.kind !== "attachment") continue;
 				if (options.existingOnly && !this.selected.has(item.path)) continue;
-				if (item.kind === "attachment") {
-					if (this.omittedAttachments.has(item.path) || this.changedSinceReview.has(item.path)) continue;
-					const sources = this.attachmentSources.get(item.path) ?? new Set<string>();
-					sources.add(path);
-					this.attachmentSources.set(item.path, sources);
-				}
-				if (this.selected.has(item.path)) continue;
-				if (item.kind === "note") this.manualSelection.add(item.path);
-				this.selected.add(item.path);
-				added.push(item.path);
+				if (this.changedSinceReview.has(item.path)) continue;
+				if (this.selection.link(path, item)) added.push(item.path);
 			}
 		}
 		return added;
@@ -406,14 +367,14 @@ export class PublishChangesModal extends PublishScreen {
 
 	private collapseDefaults(): void {
 		if (!this.budget) return;
-		this.collapsed.clear();
+		this.tree.collapsed.clear();
 		if (this.budget.changed.length > 0) {
-			this.collapsed.add("new");
-			this.collapsed.add("deleted");
-			this.collapsed.add("unchanged");
+			this.tree.collapsed.add("new");
+			this.tree.collapsed.add("deleted");
+			this.tree.collapsed.add("unchanged");
 		} else {
-			this.collapsed.add("changed");
-			this.collapsed.add("unchanged");
+			this.tree.collapsed.add("changed");
+			this.tree.collapsed.add("unchanged");
 		}
 	}
 
@@ -492,36 +453,35 @@ export class PublishChangesModal extends PublishScreen {
 			if (!this.view) this.close();
 			this.plugin.openSettings();
 		};
-		const warning = homeStatus(this.plugin).warning;
-		const staleHomes = budget.deleted.filter(item => this.plugin.settings.pendingHome?.includes(item.path));
-		if (staleHomes.length) {
-			el.createDiv({ cls: "glint-callout is-warning",
-				text: "Previous homepage still live. Choose Remove from site in the file menu for " +
-					staleHomes.map(item => item.path).join(", ") + "." });
-		}
-		if (warning) el.createDiv({ cls: "glint-callout is-warning", text: warning });
+		const status = homeStatus(this.plugin);
+		const home = this.homepageGroup(budget, status);
+		if (home.paths.size) {
+			const group = el.createDiv({ cls: "glint-home-group" });
+			group.createEl("strong", { text: "Homepage changes" });
+			group.createDiv({ text: [...home.paths].join(" · ") });
+			group.createDiv({ cls: "glint-muted", text: home.issue ||
+				"Review these files together to switch homepages. For missing files, choose Remove from site explicitly." });
+		} else if (status.warning) el.createDiv({ cls: "glint-callout is-warning", text: status.warning });
 		const toolbar = el.createDiv({ cls: "glint-toolbar" });
 		const search = toolbar.createEl("input", {
 			cls: "glint-input glint-search",
 			attr: { type: "search", placeholder: "Search files…", "aria-label": "Search files" },
 		});
-		search.value = this.search;
+		search.value = this.tree.search;
 		search.addEventListener("input", () => {
-			this.search = search.value;
-			this.searchSections.clear();
-			this.searchFolders.clear();
+			this.tree.setSearch(search.value);
 			const body = el.querySelector<HTMLElement>(".glint-publish-body");
 			if (body) this.renderSectionList(body);
 			else this.render();
 		});
 		const fold = (expand: boolean) => {
 			for (const { spec, matched } of this.sectionEls) {
-				if (expand) this.collapsed.delete(spec.bucket);
-				else this.collapsed.add(spec.bucket);
+				if (expand) this.tree.collapsed.delete(spec.bucket);
+				else this.tree.collapsed.add(spec.bucket);
 				for (const item of matched) {
-					for (const key of this.folderKeys(spec.bucket, item.path)) {
-						if (expand) this.collapsedFolders.delete(key);
-						else this.collapsedFolders.add(key);
+					for (const key of this.tree.folderKeys(spec.bucket, item.path)) {
+						if (expand) this.tree.collapsedFolders.delete(key);
+						else this.tree.collapsedFolders.add(key);
 					}
 				}
 			}
@@ -529,7 +489,7 @@ export class PublishChangesModal extends PublishScreen {
 		};
 		const linked = () => void this.updateLinkedSelection(() => this.addLinkedFiles());
 		if (this.view) {
-			toolbar.toggle(Boolean(this.search));
+			toolbar.toggle(Boolean(this.tree.search));
 			createIconButton(headerButtons, "search", "Search files").onclick = () => {
 				if (toolbar.isShown()) {
 					search.value = "";
@@ -559,7 +519,7 @@ export class PublishChangesModal extends PublishScreen {
 			createIconButton(toolbar, "chevrons-down-up", "Collapse all").onclick = () => fold(false);
 			createButton(toolbar, "Add linked", { icon: "link" }).onclick = linked;
 			this.selectionSummaryEl = toolbar.createDiv({ cls: "glint-selection-summary",
-				text: `${this.selectedCount}/${totalFiles(budget)} selected` });
+				text: `${this.selectedCount}/${bucketTotal(budget)} selected` });
 		}
 
 		const body = el.createDiv({ cls: "glint-publish-body" });
@@ -583,6 +543,10 @@ export class PublishChangesModal extends PublishScreen {
 		this.publishButtonEl = publish;
 	}
 
+	private homepageGroup(budget: DiffBudget, status = homeStatus(this.plugin)) {
+		return homepageChanges(budget, this.plugin.settings.pendingHome, status.path, status.conflict);
+	}
+
 	private openReview(): void {
 		const budget = this.budget;
 		const remote = this.remote;
@@ -591,49 +555,31 @@ export class PublishChangesModal extends PublishScreen {
 			new Notice("Please select at least one file.");
 			return;
 		}
-		const pending = this.plugin.settings.pendingHome;
-		if (pending?.some(path => this.selected.has(path))) {
-			const missing = pending.filter(path => {
-				const item = findItem(budget, path);
-				return item && item.bucket !== "unchanged" && !this.selected.has(path);
-			});
-			if (missing.length) {
-				new Notice("Review all homepage changes together. Include " + missing.join(", ") +
-					". For missing files, choose Remove from site in the file menu.");
-				return;
-			}
+		const home = this.homepageGroup(budget);
+		const issue = home.validate(this.selected);
+		if (issue) {
+			new Notice(issue);
+			return;
 		}
 		const items: DiffItem[] = [];
 		for (const path of this.selected) {
 			const item = findItem(budget, path);
 			if (item) items.push(item);
 		}
-		items.sort((a, b) => a.path.localeCompare(b.path));
+		items.sort((a, b) => Number(home.paths.has(b.path)) - Number(home.paths.has(a.path)) ||
+			Number(isRemovalBucket(a.bucket)) - Number(isRemovalBucket(b.bucket)) || a.path.localeCompare(b.path));
 		const repo = this.reviewedRepo;
 		if (!repo) return;
 		const key = this.reviewKey;
-		const manual = new Set(this.manualSelection);
-		new PublishReviewModal(this.app, this.plugin, repo, items, () => this.publish(items, repo, remote, key, manual)).open(this.view);
-	}
-
-	private *folderKeys(bucket: Bucket, path: string): Generator<string> {
-		let folder = "";
-		for (const part of path.split("/").slice(0, -1)) {
-			folder = folder ? folder + "/" + part : part;
-			yield this.folderKey(bucket, folder);
-		}
-	}
-
-	private isHiddenByFold(bucket: Bucket, path: string): boolean {
-		for (const key of this.folderKeys(bucket, path)) if (this.collapsedFolders.has(key)) return true;
-		return false;
+		const manual = new Set(this.selection.manual);
+		new PublishReviewModal(this.app, this.plugin, repo, items, () => this.publish(items, repo, remote, key, manual), home.paths).open(this.view);
 	}
 
 	private revealPaths(bucket: Bucket, paths: readonly string[]): void {
 		let changed = false;
 		for (const path of paths) {
-			for (const key of this.folderKeys(bucket, path)) {
-				if (this.collapsedFolders.delete(key)) changed = true;
+			for (const key of this.tree.folderKeys(bucket, path)) {
+				if (this.tree.collapsedFolders.delete(key)) changed = true;
 			}
 		}
 		if (!changed) return;
@@ -645,24 +591,17 @@ export class PublishChangesModal extends PublishScreen {
 		for (const handle of this.sectionEls) {
 			const selected = handle.matched.filter((item) => this.selected.has(item.path)).length;
 			const total = handle.matched.length;
-			handle.countEl.setText(this.view ? String(total) : `${selected}/${total} selected`);
-			if (handle.checkbox) {
-				const partial = selected > 0 && selected < total;
-				handle.checkbox.toggleClass("is-checked", selected === total);
-				handle.checkbox.toggleClass("is-partial", partial);
-				handle.checkbox.setAttribute("aria-checked", partial ? "mixed" : String(selected === total));
-			}
+			handle.countEl.setText(this.view ? selected + "/" + total : `${selected}/${total} selected`);
+			if (handle.checkbox) updateCheckbox(handle.checkbox, selected, total);
 			tallyTree(handle.root, this.selected);
 			for (const { node, checkbox, countEl } of handle.folderEls.values()) {
 				const total = node.total ?? 0;
 				const picked = node.selectedCount ?? 0;
-				const all = total > 0 && picked === total;
-				checkbox.toggleClass("is-checked", all);
-				checkbox.toggleClass("is-partial", picked > 0 && !all);
-				checkbox.setAttribute("aria-checked", picked > 0 && !all ? "mixed" : String(all));
+				updateCheckbox(checkbox, picked, total);
 				countEl.setText(`${picked}/${total}`);
 			}
-			for (const [path, checkbox] of handle.fileEls) {
+			for (const [path, { checkbox, reason, item }] of handle.fileEls) {
+				this.updateReason(reason, item);
 				const checked = this.selected.has(path);
 				checkbox.toggleClass("is-checked", checked);
 				checkbox.setAttribute("aria-checked", String(checked));
@@ -671,7 +610,7 @@ export class PublishChangesModal extends PublishScreen {
 		}
 		if (this.selectionSummaryEl && this.budget) {
 			this.selectionSummaryEl.setText(
-				this.view ? `${this.selectedCount} selected` : `${this.selectedCount}/${totalFiles(this.budget)} selected`,
+				this.view ? `${this.selectedCount} selected` : `${this.selectedCount}/${bucketTotal(this.budget)} selected`,
 			);
 		}
 		if (this.publishButtonEl) this.publishButtonEl.disabled = this.selectedCount === 0 || this.resolvingLinks > 0;
@@ -686,7 +625,7 @@ export class PublishChangesModal extends PublishScreen {
 		for (const section of SECTIONS) {
 			const items = budget[section.bucket];
 			if (items.length === 0) continue;
-			const matched = this.filterItems(items);
+			const matched = this.tree.filterItems(items);
 			if (matched.length === 0) continue;
 			visibleSections += 1;
 			this.renderSection(body, section, matched);
@@ -694,7 +633,7 @@ export class PublishChangesModal extends PublishScreen {
 		if (visibleSections === 0) {
 			const empty = body.createDiv({ cls: "glint-empty" });
 			setIcon(empty.createSpan({ cls: "glint-empty-icon" }), "check-circle");
-			if (this.search.trim()) {
+			if (this.tree.search.trim()) {
 				empty.createEl("p", { text: "No files match the search." });
 				return;
 			}
@@ -705,14 +644,6 @@ export class PublishChangesModal extends PublishScreen {
 				text: "No local changes to publish. Your selected notes match the live site.",
 			});
 		}
-	}
-
-	private filterItems(items: DiffItem[]): DiffItem[] {
-		const query = this.search.trim().toLowerCase();
-		if (!query) return items;
-		return items.filter(
-			(item) => item.path.toLowerCase().includes(query),
-		);
 	}
 
 	private renderSection(
@@ -727,19 +658,19 @@ export class PublishChangesModal extends PublishScreen {
 		});
 		const caret = header.createSpan({ cls: "glint-section-caret" });
 		const selected = matched.filter(item => this.selected.has(item.path)).length;
-		const removal = section.bucket === "deleted" || section.bucket === "unchanged";
+		const removal = isRemovalBucket(section.bucket);
 		let checkbox: HTMLButtonElement | undefined;
 		if (!removal) {
 			checkbox = checkboxButton(header, selected === matched.length, selected > 0 && selected < matched.length,
 				"Select " + section.title, next => {
-					for (const item of matched) this.setSelected(item.path, next);
+					for (const item of matched) this.selection.set(item.path, next);
 					if (next) void this.updateLinkedSelection(() => this.selectAndRevealAttachments(matched.map(item => item.path)));
 					else this.refreshSelection();
 				});
 		}
 		header.createSpan({ cls: "glint-section-title", text: section.title });
 		const countEl = header.createSpan({ cls: "glint-section-count",
-			text: this.view ? String(matched.length) : `${selected}/${matched.length} selected` });
+			text: this.view ? selected + "/" + matched.length : `${selected}/${matched.length} selected` });
 		const handle: SectionHandle = {
 			spec: section,
 			checkbox,
@@ -757,8 +688,8 @@ export class PublishChangesModal extends PublishScreen {
 		this.paintSection(handle);
 
 		const toggle = (): void => {
-			if (this.collapsed.has(section.bucket)) this.collapsed.delete(section.bucket);
-			else this.collapsed.add(section.bucket);
+			if (this.tree.collapsed.has(section.bucket)) this.tree.collapsed.delete(section.bucket);
+			else this.tree.collapsed.add(section.bucket);
 			this.paintSection(handle);
 		};
 		header.addEventListener("click", toggle);
@@ -772,7 +703,7 @@ export class PublishChangesModal extends PublishScreen {
 	}
 
 	private paintSection(handle: SectionHandle): void {
-		const collapsed = this.collapsed.has(handle.spec.bucket);
+		const collapsed = this.tree.collapsed.has(handle.spec.bucket);
 		handle.caret.parentElement?.setAttribute("aria-expanded", String(!collapsed));
 		setIcon(handle.caret, collapsed ? "chevron-right" : "chevron-down");
 		handle.tree.empty();
@@ -811,8 +742,8 @@ export class PublishChangesModal extends PublishScreen {
 			handle.drawn += 1;
 			const selectedCount = child.selectedCount ?? 0;
 			const all = selectedCount === child.total;
-			const key = this.folderKey(handle.spec.bucket, child.path);
-			const collapsed = this.collapsedFolders.has(key);
+			const key = this.tree.folderKey(handle.spec.bucket, child.path);
+			const collapsed = this.tree.collapsedFolders.has(key);
 			const row = parent.createDiv({
 				cls: "glint-folder-row glint-tree-row",
 				attr: { role: "button", tabindex: "0", "aria-expanded": String(!collapsed) },
@@ -827,12 +758,12 @@ export class PublishChangesModal extends PublishScreen {
 				`Select ${child.path}`,
 				(next) => {
 					const paths = collectPaths(child);
-					for (const path of paths) this.setSelected(path, next);
+					for (const path of paths) this.selection.set(path, next);
 					if (next) void this.updateLinkedSelection(() => this.selectAndRevealAttachments(paths));
 					else this.refreshSelection();
 				},
 			);
-			if (handle.spec.bucket === "deleted" || handle.spec.bucket === "unchanged") checkbox.remove();
+			if (isRemovalBucket(handle.spec.bucket)) checkbox.remove();
 			const folderIcon = row.createSpan({ cls: "glint-folder-label" });
 			setIcon(folderIcon, "folder");
 			row.createSpan({ cls: "glint-row-name", text: child.name });
@@ -850,9 +781,9 @@ export class PublishChangesModal extends PublishScreen {
 			}
 
 			const toggle = (): void => {
-				const open = this.collapsedFolders.has(key);
+				const open = this.tree.collapsedFolders.has(key);
 				if (open) {
-					this.collapsedFolders.delete(key);
+					this.tree.collapsedFolders.delete(key);
 					row.setAttribute("aria-expanded", "true");
 					setIcon(caret, "chevron-down");
 					if (!branch.filled) {
@@ -862,7 +793,7 @@ export class PublishChangesModal extends PublishScreen {
 					body.show();
 					return;
 				}
-				this.collapsedFolders.add(key);
+				this.tree.collapsedFolders.add(key);
 				row.setAttribute("aria-expanded", "false");
 				setIcon(caret, "chevron-right");
 				body.hide();
@@ -918,21 +849,21 @@ export class PublishChangesModal extends PublishScreen {
 			row,
 			checked,
 			false,
-			item.bucket === "deleted" || item.bucket === "unchanged" ? `Remove ${item.path} from site` : `Select ${item.path}`,
+			isRemovalBucket(item.bucket) ? `Remove ${item.path} from site` : `Select ${item.path}`,
 			(next) => {
-				this.setSelected(item.path, next);
+				this.selection.set(item.path, next);
 				if (next) {
 					void this.updateLinkedSelection(() => this.selectAndRevealAttachments([item.path]));
 				} else this.refreshSelection();
 			},
 			false,
 		);
-		const removal = item.bucket === "deleted" || item.bucket === "unchanged";
+		const removal = isRemovalBucket(item.bucket);
 		if (removal) {
 			checkbox.remove();
 			row.addClass("glint-live-row");
 		}
-		else handle.fileEls.set(item.path, checkbox);
+
 		const icon = row.createSpan({ cls: "glint-file-icon" });
 		setIcon(icon, item.kind === "attachment" ? "paperclip" : fileIcon(item.path));
 		const label = row.createDiv({ cls: "glint-file-label" });
@@ -941,6 +872,9 @@ export class PublishChangesModal extends PublishScreen {
 		if (!this.view && folder) label.createSpan({ cls: "glint-row-path", text: folder });
 		if (removal && checked) label.createSpan({ cls: "glint-error", text: "Remove from site" });
 		else if (!this.view) createBadge(row, item.bucket, item.bucket);
+		const reason = (this.view ? label : row).createSpan({ cls: "glint-row-reason" });
+		this.updateReason(reason, item);
+		if (!removal) handle.fileEls.set(item.path, { checkbox, reason, item });
 		row.oncontextmenu = event => {
 			event.preventDefault();
 			this.showRowMenu(item, event);
@@ -958,12 +892,6 @@ export class PublishChangesModal extends PublishScreen {
 			createIconButton(row, "ellipsis", "Actions for " + item.path).onclick = event => this.showRowMenu(item, event);
 			return;
 		}
-		const reason = this.changedSinceReview.has(item.path)
-			? "Changed since review"
-			: this.attachmentSources.has(item.path)
-				? "Referenced by a selected file"
-				: item.reason;
-		if (reason) row.createSpan({ cls: "glint-row-reason", text: reason });
 		const actions = row.createDiv({ cls: "glint-row-actions" });
 		if (item.remoteSha) {
 			const compare = createIconButton(actions, "git-compare", `Compare ${item.path} with live`);
@@ -977,6 +905,16 @@ export class PublishChangesModal extends PublishScreen {
 			event.stopPropagation();
 			this.showRowMenu(item, event);
 		});
+	}
+
+	private updateReason(el: HTMLElement, item: DiffItem): void {
+		const reason = this.changedSinceReview.has(item.path)
+			? "Changed since review"
+			: this.selection.isReferenced(item.path)
+				? "Referenced by a selected file"
+				: item.reason;
+		el.setText(reason ?? "");
+		el.toggle(Boolean(reason));
 	}
 
 	private preview(item: DiffItem): void {
@@ -993,7 +931,7 @@ export class PublishChangesModal extends PublishScreen {
 			const selected = this.selected.has(item.path);
 			menu.addItem(entry => entry.setTitle(selected ? "Cancel removal" : "Remove from site")
 				.setIcon(selected ? "undo" : "trash-2").onClick(() => {
-					this.setSelected(item.path, !selected);
+					this.selection.set(item.path, !selected);
 					this.render();
 				}));
 		}
@@ -1041,7 +979,7 @@ export class PublishChangesModal extends PublishScreen {
 
 	private get selectedCount(): number {
 		if (!this.budget) return 0;
-		return [...this.selected].filter((path) => hasPath(this.budget as DiffBudget, path)).length;
+		return this.selected.size;
 	}
 
 	private async addLinkedFiles(): Promise<void> {
@@ -1092,7 +1030,7 @@ export class PublishChangesModal extends PublishScreen {
 			const deletions: string[] = [];
 			for (const item of items) {
 				const path = item.path;
-				if (item.bucket === "deleted" || item.bucket === "unchanged") {
+				if (isRemovalBucket(item.bucket)) {
 					this.fileStates.set(path, "deleting");
 					deletions.push(toRepoPath(repo.contentFolder, path));
 					continue;
@@ -1130,6 +1068,10 @@ export class PublishChangesModal extends PublishScreen {
 				upserts,
 				deletions,
 				beforeUpdate: async () => {
+					if (this.budget) {
+						const issue = this.homepageGroup(this.budget).validate(new Set(items.map(item => item.path)));
+						if (issue) throw new ReviewConflict(issue);
+					}
 					const latest = await this.plugin.api.getBranch(repo.owner, repo.name, repo.branch);
 					if (latest.commit.sha !== remote.baseCommitSha || this.plugin.reviewCacheKey() !== key) {
 						throw new ReviewConflict("The branch or publish settings changed. Review the latest changes.");
@@ -1145,12 +1087,13 @@ export class PublishChangesModal extends PublishScreen {
 				},
 			});
 			for (const item of items) {
-				if (item.bucket === "deleted" || item.bucket === "unchanged") this.fileStates.set(item.path, "deleted");
+				if (isRemovalBucket(item.bucket)) this.fileStates.set(item.path, "deleted");
 			}
+			this.completed = publishPlan(items).completed;
 			this.commitSha = result.commitSha;
 			const pending = this.plugin.settings.pendingHome;
-			if (pending?.length) {
-				this.plugin.settings.pendingHome = pending.filter(path => !items.some(item => item.path === path));
+			if (pending?.some(path => items.some(item => item.path === path))) {
+				this.plugin.settings.pendingHome = [];
 				void this.plugin.saveSettings();
 			}
 			this.committedRepo = repo;
@@ -1281,6 +1224,7 @@ export class PublishChangesModal extends PublishScreen {
 		}
 
 		if (this.commitSha) {
+			el.createDiv({ cls: "glint-muted", text: "Changes committed · " + this.completed });
 			const details = this.view ? el.createEl("details", { cls: "glint-deploy-details" }) : null;
 			if (details) {
 				details.open = detailsOpen;
@@ -1355,7 +1299,7 @@ export class PublishChangesModal extends PublishScreen {
 			}
 			const footer = el.createDiv({ cls: "glint-publish-footer" });
 			if (this.buildState?.run) {
-				const runButton = createButton(footer, "Open workflow run", { icon: "external-link" });
+				const runButton = createButton(footer, "View deployment", { icon: "external-link" });
 				runButton.addEventListener("click", () => window.open(this.buildState?.run?.html_url ?? "", "_blank"));
 			}
 			const close = createButton(footer, "Close", { cta: true });
@@ -1401,7 +1345,7 @@ export class PublishChangesModal extends PublishScreen {
 		const back = createButton(footer, "Close");
 		back.addEventListener("click", () => this.close());
 		if (this.buildState?.run?.html_url) {
-			const run = createButton(footer, "Open workflow run", { icon: "external-link" });
+			const run = createButton(footer, "View deployment", { icon: "external-link" });
 			run.addEventListener("click", () =>
 				window.open(this.buildState?.run?.html_url ?? "", "_blank"),
 			);
@@ -1451,10 +1395,6 @@ export class PublishChangesModal extends PublishScreen {
 	}
 }
 
-function totalFiles(budget: DiffBudget): number {
-	return budget.changed.length + budget.new.length + budget.deleted.length + budget.unchanged.length;
-}
-
 function extractFileTargets(path: string, text: string): string[] {
 	if (!path.endsWith(".canvas")) return extractLinkTargets(text);
 	try {
@@ -1476,49 +1416,6 @@ function extractFileTargets(path: string, text: string): string[] {
 
 function hasFileLinks(path: string): boolean {
 	return isMarkdownPath(path) || path.toLowerCase().endsWith(".canvas");
-}
-
-function buildTree(items: DiffItem[]): FolderNode {
-	const root: FolderNode = { name: "", path: "", children: new Map(), files: [] };
-	for (const item of items) {
-		const parts = item.path.split("/");
-		let current = root;
-		for (let index = 0; index < parts.length - 1; index += 1) {
-			const part = parts[index];
-			if (!part) continue;
-			const path = current.path ? `${current.path}/${part}` : part;
-			let child = current.children.get(part);
-			if (!child) {
-				child = { name: part, path, children: new Map(), files: [] };
-				current.children.set(part, child);
-			}
-			current = child;
-		}
-		current.files.push(item);
-	}
-	return root;
-}
-
-function collectPaths(node: FolderNode): string[] {
-	const paths = node.files.map((item) => item.path);
-	for (const child of node.children.values()) paths.push(...collectPaths(child));
-	return paths;
-}
-
-function tallyTree(node: FolderNode, selected: ReadonlySet<string>): { total: number; selected: number } {
-	let total = node.files.length;
-	let picked = 0;
-	for (const item of node.files) {
-		if (selected.has(item.path)) picked += 1;
-	}
-	for (const child of node.children.values()) {
-		const counts = tallyTree(child, selected);
-		total += counts.total;
-		picked += counts.selected;
-	}
-	node.total = total;
-	node.selectedCount = picked;
-	return { total, selected: picked };
 }
 
 function fileIcon(path: string): string {
