@@ -1,13 +1,13 @@
 import { isRemovalBucket, publishPlan } from "../publish/PublishPlan";
 import { PublishScreen } from "./PublishView";
-import { App, TFile, setIcon } from "obsidian";
+import { App, Component, MarkdownRenderer, TFile, getFrontMatterInfo, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import type { RepoSettings } from "../settings";
 import { gitBlobSha } from "../publish/BlobHash";
 import { DiffItem } from "../publish/DiffEngine";
 import { buildTextDiff, looksBinary, TextDiff } from "../publish/TextDiff";
 import { base64ToBytes, bytesToText, formatBytes } from "../utils/format";
-import { baseName, isImagePath, parentFolder } from "../utils/paths";
+import { baseName, isImagePath, isMarkdownPath, parentFolder } from "../utils/paths";
 import { mimeTypeFor } from "../utils/mime";
 import { createBadge, createButton, createIconButton } from "./kit";
 
@@ -39,6 +39,8 @@ export class PublishReviewModal extends PublishScreen {
 	private destroyed = false;
 	private page = 1;
 	private loading = 0;
+	private previewRenderer?: Component;
+	private mode: "Read" | "Source" | "Changes" = "Read";
 
 	constructor(
 		app: App,
@@ -73,6 +75,8 @@ export class PublishReviewModal extends PublishScreen {
 
 	onClose(): void {
 		this.destroyed = true;
+		this.previewRenderer?.unload();
+		this.previewRenderer = undefined;
 		for (const url of this.objectUrls) URL.revokeObjectURL(url);
 		this.objectUrls = [];
 		this.contentEl.empty();
@@ -135,6 +139,8 @@ export class PublishReviewModal extends PublishScreen {
 		const el = this.contentEl;
 		const scroll = el.querySelector(".glint-review-list")?.scrollTop ?? 0;
 		el.empty();
+		this.previewRenderer?.unload();
+		this.previewRenderer = undefined;
 		for (const url of this.objectUrls) URL.revokeObjectURL(url);
 		this.objectUrls = [];
 		if (this.onPublish) this.renderSummary(el);
@@ -309,11 +315,46 @@ export class PublishReviewModal extends PublishScreen {
 			return;
 		}
 		const preview = entry.localBytes ?? entry.remoteBytes;
+		if (!this.onPublish && preview && isMarkdownPath(item.path) && item.bucket !== "deleted") {
+			this.renderNote(card, entry, bytesToText(preview));
+			return;
+		}
 		if (!this.onPublish && !entry.diff && preview) {
 			card.createEl("pre", { cls: "glint-note-preview", text: bytesToText(preview) });
 			return;
 		}
 		this.renderDiff(card, entry);
+	}
+
+	private renderNote(card: HTMLElement, entry: ReviewEntry, text: string): void {
+		const controls = card.createDiv({ cls: "glint-preview-modes", attr: { role: "group", "aria-label": "Note display" } });
+		for (const mode of ["Read", "Source", "Changes"] as const) {
+			if (mode === "Changes" && !entry.diff) continue;
+			const button = createButton(controls, mode);
+			button.setAttribute("aria-pressed", String(mode === this.mode));
+			button.onclick = () => {
+				if (this.mode === mode) return;
+				this.mode = mode;
+				this.render();
+				this.contentEl.querySelector<HTMLElement>(".glint-preview-modes [aria-pressed=true]")?.focus();
+			};
+		}
+		if (this.mode === "Changes") return this.renderDiff(card, entry);
+		if (this.mode === "Source") {
+			card.createEl("pre", { cls: "glint-note-preview", text });
+			return;
+		}
+		const body = text.slice(getFrontMatterInfo(text).contentStart).trim();
+		const content = card.createDiv({ cls: "glint-note-reading markdown-rendered" });
+		if (!body) {
+			content.setText("No note body. Switch to source mode to see file properties.");
+			return;
+		}
+		const renderer = this.previewRenderer = new Component();
+		renderer.load();
+		void MarkdownRenderer.render(this.app, body, content, entry.item.path, renderer).catch(() => {
+			if (this.previewRenderer === renderer) content.setText("Preview unavailable. Switch to source mode to read the note.");
+		});
 	}
 
 	private renderDiff(card: HTMLElement, entry: ReviewEntry): void {

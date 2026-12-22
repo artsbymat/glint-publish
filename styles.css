@@ -1716,17 +1716,22 @@
 	gap: var(--size-4-1, 4px);
 }
 
-.glint-publish-screen .glint-publish-target {
+.glint-publish-screen .glint-selection-title {
 	flex: 1;
-	min-width: 0;
+	font-weight: var(--font-semibold);
 }
 
-.glint-publish-screen .glint-link {
+.glint-publish-screen .glint-publish-target {
+	flex: 0 0 auto;
+	padding-inline-start: 8px;
+	margin-top: -8px;
+}
+
+.glint-publish-screen .glint-publish-target .glint-link {
 	flex: 1;
 	min-width: 0;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 
 .glint-publish-screen .glint-publish-target .glint-muted {
@@ -1952,4 +1957,74 @@
 	display: block;
 	white-space: normal;
 	overflow-wrap: anywhere;
+}
+
+.glint-publish-screen .glint-live-status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 8px 16px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.glint-publish-screen .glint-live-status svg {
+	display: block;
+	color: var(--text-success);
+	width: 18px;
+	height: 18px;
+}
+
+.glint-publish-screen .glint-publish-footer .glint-button:disabled {
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
+
+.glint-preview-modes {
+	display: flex;
+	gap: 4px;
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.glint-publish-screen .glint-preview-modes button.glint-button {
+	flex: 1 1 0;
+	min-height: 40px;
+	box-shadow: none;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.glint-publish-screen .glint-preview-modes button.glint-button[aria-pressed="true"] {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+}
+
+.glint-note-reading {
+	padding: 16px;
+	line-height: var(--line-height-normal);
+	overflow-wrap: anywhere;
+	overflow-x: auto;
+}
+
+.glint-note-reading > :first-child {
+	margin-top: 0;
+}
+
+.glint-note-reading :is(img, video, svg) {
+	max-width: 100%;
+}
+
+.glint-note-reading :is(pre, table) {
+	display: block;
+	max-width: 100%;
+	overflow-x: auto;
+}
+
+.glint-publish-screen .glint-note-preview {
+	font-size: var(--font-ui-small);
+	line-height: 1.5;
+	margin: 0;
 }

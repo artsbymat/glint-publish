@@ -7,6 +7,11 @@ import type { PublishView } from "../src/ui/PublishView";
 
 vi.mock("obsidian", () => ({
 	ItemView: class {},
+	Component: class { load = vi.fn(); unload = vi.fn(); },
+	getFrontMatterInfo: (text: string) => ({ contentStart: text.indexOf("# Heading") }),
+	MarkdownRenderer: {
+		render: async (_app: App, body: string, el: TestElement) => { el.setText(body); },
+	},
 	setIcon: vi.fn(),
 	setTooltip: vi.fn(),
 	ButtonComponent: class {
@@ -45,9 +50,9 @@ const image = classifyFiles({
 	remote: [{ path: "photo.png", blobSha: "same" }],
 }).unchanged;
 
-function mount(publish?: () => Promise<void>) {
-	const plugin = { api: { getBlob: async () => ({ content: "YWJj" }) } };
-	const screen = new PublishReviewModal({} as App, plugin as unknown as GlintPublishPlugin, repo, image, publish);
+function mount(publish?: () => Promise<void>, items = image, content = "YWJj") {
+	const plugin = { api: { getBlob: async () => ({ content }) } };
+	const screen = new PublishReviewModal({} as App, plugin as unknown as GlintPublishPlugin, repo, items, publish);
 	const parent = new TestElement();
 	screen.mount({} as PublishView, parent as unknown as HTMLElement);
 	return { screen, parent };
@@ -70,5 +75,24 @@ it("shows a live image without a removal warning in mobile preview", async () =>
 	const { parent, screen } = mount();
 	await vi.waitFor(() => expect(parent.content).toContain("Live on GitHub"));
 	expect(parent.content).not.toMatch(/remov|delete|missing locally/i);
+	screen.onClose();
+});
+
+it("reads a live note without frontmatter and keeps the complete source available", async () => {
+	vi.stubGlobal("CSS", { escape: (value: string) => value });
+	const source = "---\ntitle: Properties\n---\n# Heading";
+	const notes = classifyFiles({
+		local: [{ path: "note.md", kind: "note", resolved: "candidate", size: source.length, blobSha: "same" }],
+		remote: [{ path: "note.md", blobSha: "same" }],
+	}).unchanged;
+	const { parent, screen } = mount(undefined, notes, btoa(source));
+	await vi.waitFor(() => expect(parent.content).toContain("# Heading"));
+	expect(parent.content).not.toContain("title: Properties");
+	const findSource = (element: TestElement): TestElement | undefined => {
+		if (element.onclick && element.content.trim() === "Source") return element;
+		return element.children.map(findSource).find(Boolean);
+	};
+	findSource(parent)?.onclick?.();
+	expect(parent.content).toContain(source);
 	screen.onClose();
 });

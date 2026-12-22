@@ -374,7 +374,7 @@ export class PublishChangesModal extends PublishScreen {
 			this.tree.collapsed.add("unchanged");
 		} else {
 			this.tree.collapsed.add("changed");
-			this.tree.collapsed.add("unchanged");
+			if (!this.view || this.budget.new.length || this.budget.deleted.length) this.tree.collapsed.add("unchanged");
 		}
 	}
 
@@ -421,8 +421,11 @@ export class PublishChangesModal extends PublishScreen {
 		const budget = this.budget;
 		if (!budget) return;
 		const header = el.createDiv({ cls: "glint-publish-header" });
-		if (this.view) createIconButton(header, "arrow-left", "Close publish changes").onclick = () => this.close();
-		const details = header.createDiv({ cls: "glint-publish-target" });
+		if (this.view) {
+			createIconButton(header, "arrow-left", "Close publish changes").onclick = () => this.close();
+			header.createEl("strong", { cls: "glint-selection-title", text: "Publish changes" });
+		}
+		const details = (this.view ? el : header).createDiv({ cls: "glint-publish-target" });
 		if (!this.view) details.createSpan({ text: "Publishing to " });
 		const site = this.plugin.getSiteUrl();
 		if (site) {
@@ -442,8 +445,14 @@ export class PublishChangesModal extends PublishScreen {
 			info.hide();
 			const toggle = createIconButton(details, "chevron-down", "Repository details");
 			details.append(info);
-			toggle.onclick = () => info.toggle(!info.isShown());
-		} else details.createSpan({ cls: "glint-muted", text: " · " + this.repoLabel });
+			toggle.setAttribute("aria-expanded", "false");
+			toggle.onclick = () => {
+				const open = !info.isShown();
+				info.toggle(open);
+				toggle.setAttribute("aria-expanded", String(open));
+				setIcon(toggle, open ? "chevron-up" : "chevron-down");
+			};
+		} else details.createSpan({ cls: "glint-muted", text: (this.view ? "" : " · ") + this.repoLabel });
 
 		const headerButtons = header.createDiv({ cls: "glint-header-actions" });
 		const config = this.remote?.config;
@@ -587,18 +596,23 @@ export class PublishChangesModal extends PublishScreen {
 		if (body) this.renderSectionList(body);
 	}
 
+	private countLabel(bucket: Bucket, picked: number, total: number): string {
+		if (this.view && isRemovalBucket(bucket)) return picked ? picked + " to remove" : String(total);
+		return picked + "/" + total;
+	}
+
 	private refreshSelection(): void {
 		for (const handle of this.sectionEls) {
 			const selected = handle.matched.filter((item) => this.selected.has(item.path)).length;
 			const total = handle.matched.length;
-			handle.countEl.setText(this.view ? selected + "/" + total : `${selected}/${total} selected`);
+			handle.countEl.setText(this.view ? this.countLabel(handle.spec.bucket, selected, total) : `${selected}/${total} selected`);
 			if (handle.checkbox) updateCheckbox(handle.checkbox, selected, total);
 			tallyTree(handle.root, this.selected);
 			for (const { node, checkbox, countEl } of handle.folderEls.values()) {
 				const total = node.total ?? 0;
 				const picked = node.selectedCount ?? 0;
 				updateCheckbox(checkbox, picked, total);
-				countEl.setText(`${picked}/${total}`);
+				countEl.setText(this.countLabel(handle.spec.bucket, picked, total));
 			}
 			for (const [path, { checkbox, reason, item }] of handle.fileEls) {
 				this.updateReason(reason, item);
@@ -627,6 +641,11 @@ export class PublishChangesModal extends PublishScreen {
 			if (items.length === 0) continue;
 			const matched = this.tree.filterItems(items);
 			if (matched.length === 0) continue;
+			if (this.view && section.bucket === "unchanged" && items.length === bucketTotal(budget) && !this.tree.search.trim()) {
+				const status = body.createDiv({ cls: "glint-live-status", attr: { role: "status" } });
+				setIcon(status.createSpan(), "check-circle");
+				status.createSpan({ text: "No local changes to publish" });
+			}
 			visibleSections += 1;
 			this.renderSection(body, section, matched);
 		}
@@ -670,7 +689,7 @@ export class PublishChangesModal extends PublishScreen {
 		}
 		header.createSpan({ cls: "glint-section-title", text: section.title });
 		const countEl = header.createSpan({ cls: "glint-section-count",
-			text: this.view ? selected + "/" + matched.length : `${selected}/${matched.length} selected` });
+			text: this.view ? this.countLabel(section.bucket, selected, matched.length) : `${selected}/${matched.length} selected` });
 		const handle: SectionHandle = {
 			spec: section,
 			checkbox,
@@ -769,7 +788,7 @@ export class PublishChangesModal extends PublishScreen {
 			row.createSpan({ cls: "glint-row-name", text: child.name });
 			const countEl = row.createSpan({
 				cls: "glint-folder-count",
-				text: `${selectedCount}/${child.total ?? 0}`,
+				text: this.countLabel(handle.spec.bucket, selectedCount, child.total ?? 0),
 			});
 			handle.folderEls.set(child.path, { node: child, checkbox, countEl });
 
@@ -912,7 +931,7 @@ export class PublishChangesModal extends PublishScreen {
 			? "Changed since review"
 			: this.selection.isReferenced(item.path)
 				? "Referenced by a selected file"
-				: item.reason;
+				: this.view && item.bucket === "unchanged" ? undefined : item.reason;
 		el.setText(reason ?? "");
 		el.toggle(Boolean(reason));
 	}
