@@ -80,7 +80,7 @@ export default class GlintPublishPlugin extends Plugin {
 		this.buildWatcher = new BuildWatcher(this.api);
 		this.hashCache = new HashCache(`vault:${this.app.vault.getName()}`);
 
-		this.registerView(PUBLISH_VIEW, leaf => new PublishView(leaf));
+		this.registerView(PUBLISH_VIEW, leaf => new PublishView(leaf, () => new PublishChangesModal(this.app, this)));
 		this.addSettingTab(new GlintPublishSettingTab(this.app, this));
 		this.registerMenus();
 		this.registerCommands();
@@ -180,6 +180,7 @@ export default class GlintPublishPlugin extends Plugin {
 		const filters = this.settings.filters;
 		return JSON.stringify({
 			repo: this.settings.repo,
+			pendingHome: this.settings.pendingHome,
 			included: filters.included,
 			excluded: filters.excluded,
 		});
@@ -208,6 +209,12 @@ export default class GlintPublishPlugin extends Plugin {
 
 	openFilterModal(): void {
 		new FilterModal(this.app, this).open();
+	}
+
+	refreshPublishTabs(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(PUBLISH_VIEW)) {
+			if (leaf.view instanceof PublishView) leaf.view.settingsChanged();
+		}
 	}
 
 	openSettings(): void {

@@ -5,6 +5,7 @@ import {
 	bucketTotal,
 	classifyFiles,
 	defaultSelection,
+	pendingHomepageUploads,
 	findItem,
 	hasPath,
 	selectionSummary,
@@ -30,6 +31,17 @@ function remote(path: string, sha: string): RemoteFile {
 }
 
 describe("file classification", () => {
+	it("pairs homepage edits without selecting removals or unrelated quick publishes", () => {
+		const budget = classifyFiles({
+			local: [local("Start.md", "a"), local("Old.md", "b"), local("Same.md", "c")],
+			remote: [remote("Old.md", "before"), remote("Missing.md", "gone"), remote("Same.md", "c")],
+		});
+		const pending = ["Start.md", "Old.md", "Missing.md", "Same.md"];
+		expect(pendingHomepageUploads(budget, pending)).toEqual(["Start.md", "Old.md"]);
+		expect(pendingHomepageUploads(budget, pending, "Start.md")).toEqual(["Start.md", "Old.md"]);
+		expect(pendingHomepageUploads(budget, pending, "Another.md")).toEqual([]);
+	});
+
 	it("classifies new, changed, unchanged, and deleted files", () => {
 		const budget = classifyFiles({
 			local: [

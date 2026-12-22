@@ -1,4 +1,5 @@
-import { App, Modal, TFolder, setIcon } from "obsidian";
+import { PublishScreen } from "./PublishView";
+import { App, TFolder, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { normalizeFolder } from "../settings";
 import { isDotPath } from "../utils/paths";
@@ -6,7 +7,7 @@ import { createButton } from "./kit";
 
 type FilterTab = "included" | "excluded";
 
-export class FilterModal extends Modal {
+export class FilterModal extends PublishScreen {
 	private search = "";
 	private included: string[];
 	private excluded: string[];
@@ -16,6 +17,7 @@ export class FilterModal extends Modal {
 		private readonly plugin: GlintPublishPlugin,
 		private readonly onSave?: () => void,
 		private tab: FilterTab = "included",
+		private readonly ignored: string[] = [],
 	) {
 		super(app);
 		this.included = [...plugin.settings.filters.included];
@@ -26,6 +28,10 @@ export class FilterModal extends Modal {
 		this.modalEl.addClass("glint-filter-modal");
 		this.titleEl.setText("Publish filters");
 		this.render();
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
 	}
 
 	private folders(): string[] {
@@ -49,6 +55,9 @@ export class FilterModal extends Modal {
 		el.createEl("p", {
 			cls: "glint-muted",
 			text: "Frontmatter publish and draft flags always win. Excluded folders beat included folders; unlisted folders are unchecked by default.",
+		});
+		if (this.ignored.length) el.createEl("p", {
+			cls: "glint-muted", text: "Glint build ignores: " + this.ignored.join(", "),
 		});
 		const tabs = el.createDiv({ cls: "glint-tabs", attr: { role: "tablist" } });
 		for (const value of ["included", "excluded"] as FilterTab[]) {

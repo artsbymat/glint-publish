@@ -24,6 +24,11 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 		super(app, plugin);
 	}
 
+	hide(): void {
+		super.hide();
+		this.plugin.refreshPublishTabs();
+	}
+
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		return [
 			{
@@ -135,7 +140,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 						render: (setting) => {
 							const button = createButton(setting.controlEl, "Open folder picker", { icon: "folder" });
 							button.addEventListener("click", () => {
-								new FilterModal(this.app, this.plugin, () => this.update()).open();
+								new FilterModal(this.app, this.plugin, () => this.update()).openModal();
 							});
 						},
 					},
@@ -383,7 +388,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 		}
 		const add = createButton(wrap, "Add folder", { icon: "plus" });
 		add.addEventListener("click", () => {
-			new FilterModal(this.app, this.plugin, () => this.update(), which).open();
+			new FilterModal(this.app, this.plugin, () => this.update(), which).openModal();
 		});
 		if (which === "excluded") {
 			const info = wrap.createDiv({ cls: "glint-settings-actions" });

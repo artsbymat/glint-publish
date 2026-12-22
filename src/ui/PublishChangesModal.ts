@@ -12,6 +12,7 @@ import {
 	DiffItem,
 	classifyFiles,
 	defaultSelection,
+	pendingHomepageUploads,
 	findItem,
 	hasPath,
 } from "../publish/DiffEngine";
@@ -36,8 +37,8 @@ interface SectionSpec {
 const SECTIONS: SectionSpec[] = [
 	{ bucket: "changed", title: "Changed" },
 	{ bucket: "new", title: "New" },
-	{ bucket: "deleted", title: "Missing or excluded locally (remove from site)" },
-	{ bucket: "unchanged", title: "Unchanged (remove from site)" },
+	{ bucket: "deleted", title: "Missing or excluded locally" },
+	{ bucket: "unchanged", title: "Live files" },
 ];
 
 const PROGRESS_ROWS = 200;
@@ -53,7 +54,7 @@ interface FolderNode {
 
 interface SectionHandle {
 	spec: SectionSpec;
-	allItems: DiffItem[];
+	checkbox?: HTMLButtonElement;
 	matched: DiffItem[];
 	root: FolderNode;
 	tree: HTMLElement;
@@ -133,7 +134,8 @@ export class PublishChangesModal extends PublishScreen {
 
 	onOpen(): void {
 		this.modalEl.addClass("glint-publish-modal");
-		this.titleEl.setText("Publish changes");
+		if (this.view) this.titleEl.hide();
+		else this.titleEl.setText("Publish changes");
 		this.render();
 		void this.loadReview();
 	}
@@ -148,6 +150,15 @@ export class PublishChangesModal extends PublishScreen {
 	private get repoLabel(): string {
 		const repo = this.reviewedRepo ?? this.plugin.settings.repo;
 		return `${repo.owner}/${repo.name} · ${repo.branch}`;
+	}
+
+	needsRefresh(): boolean {
+		return (this.phase === "review" || this.phase === "empty") && (!this.plugin.isLoggedIn || this.reviewKey !== this.plugin.reviewCacheKey());
+	}
+
+	refresh(): void {
+		this.plugin.invalidateReviewCache();
+		void this.loadReview();
 	}
 
 	private async loadReview(): Promise<void> {
@@ -205,10 +216,7 @@ export class PublishChangesModal extends PublishScreen {
 				referenced: scan.referenced,
 			});
 			const defaults = defaultSelection(budget);
-			for (const path of this.plugin.settings.pendingHome ?? []) {
-				const item = findItem(budget, path);
-				if (item && item.bucket !== "unchanged" && item.resolved !== "excluded") defaults.add(path);
-			}
+			for (const path of pendingHomepageUploads(budget, this.plugin.settings.pendingHome)) defaults.add(path);
 			const restoring = this.restoreSelection;
 			const selection = restoring ? new Set<string>() : defaults;
 			this.changedSinceReview.clear();
@@ -303,11 +311,14 @@ export class PublishChangesModal extends PublishScreen {
 			return false;
 		}
 		if (item.bucket === "unchanged") {
-			new Notice("This file already matches the repository. Select the file to remove it from the site.");
+			new Notice("This file already matches the repository. Use the file menu to remove it from the site.");
 			return false;
 		}
 		this.setSelected(path, true);
-		await this.selectLinkedPaths([path]);
+		for (const related of pendingHomepageUploads(this.budget, this.plugin.settings.pendingHome, path)) {
+			this.setSelected(related, true);
+		}
+		await this.selectReferencedAttachments();
 		return true;
 	}
 
@@ -409,14 +420,17 @@ export class PublishChangesModal extends PublishScreen {
 	private render(): void {
 		const el = this.contentEl;
 		const scrollTop = el.scrollTop;
+		const detailsOpen = el.querySelector<HTMLDetailsElement>(".glint-deploy-details")?.open ?? false;
 		el.empty();
 		el.toggleClass("glint-modal-compact", false);
+		el.toggleClass("glint-scroll-status", this.phase !== "review" && this.phase !== "empty");
 		if (this.phase === "loading") {
 			this.renderLoading(el);
 			return;
 		}
 		if (this.phase === "publishing" || this.phase === "build" || this.phase === "done") {
-			this.renderProgress(el);
+			this.renderProgress(el, detailsOpen);
+			el.scrollTop = scrollTop;
 			return;
 		}
 		if (this.phase === "error" || this.phase === "conflict") {
@@ -446,8 +460,9 @@ export class PublishChangesModal extends PublishScreen {
 		const budget = this.budget;
 		if (!budget) return;
 		const header = el.createDiv({ cls: "glint-publish-header" });
+		if (this.view) createIconButton(header, "arrow-left", "Close publish changes").onclick = () => this.close();
 		const details = header.createDiv({ cls: "glint-publish-target" });
-		details.createSpan({ text: "Publishing to " });
+		if (!this.view) details.createSpan({ text: "Publishing to " });
 		const site = this.plugin.getSiteUrl();
 		if (site) {
 			const link = details.createEl("a", {
@@ -461,23 +476,29 @@ export class PublishChangesModal extends PublishScreen {
 				window.open(site, "_blank");
 			});
 		}
-		details.createSpan({ cls: "glint-muted glint-repo-separator", text: " · " });
-		details.createSpan({ cls: "glint-muted", text: this.repoLabel });
+		if (this.view && site) {
+			const info = details.createDiv({ cls: "glint-muted", text: this.repoLabel });
+			info.hide();
+			const toggle = createIconButton(details, "chevron-down", "Repository details");
+			details.append(info);
+			toggle.onclick = () => info.toggle(!info.isShown());
+		} else details.createSpan({ cls: "glint-muted", text: " · " + this.repoLabel });
 
 		const headerButtons = header.createDiv({ cls: "glint-header-actions" });
-		const filters = createIconButton(headerButtons, "sliders-horizontal", "Manage publish filters");
-		filters.addEventListener("click", () => {
-			new FilterModal(this.app, this.plugin, () => {
-				void this.loadReview();
-			}).open();
-		});
-		const settings = createIconButton(headerButtons, "settings", "Site settings");
-		settings.addEventListener("click", () => {
+		const config = this.remote?.config;
+		const ignored = config ? readConfigValues(config.text)?.ignorePatterns : undefined;
+		const filters = () => new FilterModal(this.app, this.plugin, () => this.refresh(), "included", ignored).open(this.view);
+		const settings = () => {
 			if (!this.view) this.close();
 			this.plugin.openSettings();
-		});
-
+		};
 		const warning = homeStatus(this.plugin).warning;
+		const staleHomes = budget.deleted.filter(item => this.plugin.settings.pendingHome?.includes(item.path));
+		if (staleHomes.length) {
+			el.createDiv({ cls: "glint-callout is-warning",
+				text: "Previous homepage still live. Choose Remove from site in the file menu for " +
+					staleHomes.map(item => item.path).join(", ") + "." });
+		}
 		if (warning) el.createDiv({ cls: "glint-callout is-warning", text: warning });
 		const toolbar = el.createDiv({ cls: "glint-toolbar" });
 		const search = toolbar.createEl("input", {
@@ -493,31 +514,53 @@ export class PublishChangesModal extends PublishScreen {
 			if (body) this.renderSectionList(body);
 			else this.render();
 		});
-		for (const expand of [true, false]) {
-			const toggle = createIconButton(toolbar, expand ? "chevrons-up-down" : "chevrons-down-up",
-				expand ? "Expand all" : "Collapse all");
-			toggle.onclick = () => {
-				for (const { spec, matched } of this.sectionEls) {
-					if (expand) this.collapsed.delete(spec.bucket);
-					else this.collapsed.add(spec.bucket);
-					for (const item of matched) {
-						let folder = "";
-						for (const part of item.path.split("/").slice(0, -1)) {
-							folder = folder ? folder + "/" + part : part;
-							const key = this.folderKey(spec.bucket, folder);
-							if (expand) this.collapsedFolders.delete(key);
-							else this.collapsedFolders.add(key);
-						}
+		const fold = (expand: boolean) => {
+			for (const { spec, matched } of this.sectionEls) {
+				if (expand) this.collapsed.delete(spec.bucket);
+				else this.collapsed.add(spec.bucket);
+				for (const item of matched) {
+					for (const key of this.folderKeys(spec.bucket, item.path)) {
+						if (expand) this.collapsedFolders.delete(key);
+						else this.collapsedFolders.add(key);
 					}
 				}
-				this.renderSectionList(body);
+			}
+			this.renderSectionList(body);
+		};
+		const linked = () => void this.updateLinkedSelection(() => this.addLinkedFiles());
+		if (this.view) {
+			toolbar.toggle(Boolean(this.search));
+			createIconButton(headerButtons, "search", "Search files").onclick = () => {
+				if (toolbar.isShown()) {
+					search.value = "";
+					search.dispatchEvent(new Event("input"));
+					toolbar.hide();
+				} else {
+					toolbar.show();
+					search.focus();
+				}
 			};
+			createIconButton(headerButtons, "ellipsis", "Publish options").onclick = event => {
+				const menu = new Menu();
+				const action = (label: string, icon: string, run: () => void) =>
+					menu.addItem(entry => entry.setTitle(label).setIcon(icon).onClick(run));
+				action("Add linked files", "link", linked);
+				action("Expand all", "chevrons-up-down", () => fold(true));
+				action("Collapse all", "chevrons-down-up", () => fold(false));
+				action("Publish filters", "sliders-horizontal", filters);
+				action("Settings", "settings", settings);
+				action("Refresh", "refresh-cw", () => this.refresh());
+				menu.showAtMouseEvent(event);
+			};
+		} else {
+			createIconButton(headerButtons, "sliders-horizontal", "Manage publish filters").onclick = filters;
+			createIconButton(headerButtons, "settings", "Site settings").onclick = settings;
+			createIconButton(toolbar, "chevrons-up-down", "Expand all").onclick = () => fold(true);
+			createIconButton(toolbar, "chevrons-down-up", "Collapse all").onclick = () => fold(false);
+			createButton(toolbar, "Add linked", { icon: "link" }).onclick = linked;
+			this.selectionSummaryEl = toolbar.createDiv({ cls: "glint-selection-summary",
+				text: `${this.selectedCount}/${totalFiles(budget)} selected` });
 		}
-		const addLinked = createButton(toolbar, "Add linked", { icon: "link" });
-		addLinked.addEventListener("click", () => void this.updateLinkedSelection(() => this.addLinkedFiles()));
-		const summary = toolbar.createDiv({ cls: "glint-selection-summary" });
-		summary.setText(`${this.selectedCount}/${totalFiles(budget)} selected`);
-		this.selectionSummaryEl = summary;
 
 		const body = el.createDiv({ cls: "glint-publish-body" });
 		body.addEventListener("scroll", () => {
@@ -527,15 +570,14 @@ export class PublishChangesModal extends PublishScreen {
 		body.scrollTop = this.bodyScrollTop;
 
 		const footer = el.createDiv({ cls: "glint-publish-footer" });
-		const config = this.remote?.config;
-		const ignored = config ? readConfigValues(config.text)?.ignorePatterns : undefined;
-		footer.createSpan({
-			cls: "glint-muted glint-footer-note",
-			text: ignored?.length ? `Glint build ignores: ${ignored.join(", ")}` : "Unpublished notes stay in your vault.",
-		});
-		const cancel = createButton(footer, "Cancel");
-		cancel.addEventListener("click", () => this.close());
-		const publish = createButton(footer, "Review and publish", { cta: true });
+		if (this.view) {
+			this.selectionSummaryEl = footer.createSpan({ text: `${this.selectedCount} selected` });
+		} else {
+			footer.createSpan({ cls: "glint-muted glint-footer-note",
+				text: ignored?.length ? `Glint build ignores: ${ignored.join(", ")}` : "Unpublished notes stay in your vault." });
+			createButton(footer, "Cancel").onclick = () => this.close();
+		}
+		const publish = createButton(footer, this.view ? "Review" : "Review and publish", { cta: true });
 		publish.disabled = this.selectedCount === 0 || this.resolvingLinks > 0;
 		publish.addEventListener("click", () => this.openReview());
 		this.publishButtonEl = publish;
@@ -548,6 +590,18 @@ export class PublishChangesModal extends PublishScreen {
 		if (this.selectedCount === 0) {
 			new Notice("Please select at least one file.");
 			return;
+		}
+		const pending = this.plugin.settings.pendingHome;
+		if (pending?.some(path => this.selected.has(path))) {
+			const missing = pending.filter(path => {
+				const item = findItem(budget, path);
+				return item && item.bucket !== "unchanged" && !this.selected.has(path);
+			});
+			if (missing.length) {
+				new Notice("Review all homepage changes together. Include " + missing.join(", ") +
+					". For missing files, choose Remove from site in the file menu.");
+				return;
+			}
 		}
 		const items: DiffItem[] = [];
 		for (const path of this.selected) {
@@ -562,22 +616,24 @@ export class PublishChangesModal extends PublishScreen {
 		new PublishReviewModal(this.app, this.plugin, repo, items, () => this.publish(items, repo, remote, key, manual)).open(this.view);
 	}
 
-	private isHiddenByFold(bucket: Bucket, path: string): boolean {
+	private *folderKeys(bucket: Bucket, path: string): Generator<string> {
 		let folder = "";
 		for (const part of path.split("/").slice(0, -1)) {
-			folder = folder ? `${folder}/${part}` : part;
-			if (this.collapsedFolders.has(this.folderKey(bucket, folder))) return true;
+			folder = folder ? folder + "/" + part : part;
+			yield this.folderKey(bucket, folder);
 		}
+	}
+
+	private isHiddenByFold(bucket: Bucket, path: string): boolean {
+		for (const key of this.folderKeys(bucket, path)) if (this.collapsedFolders.has(key)) return true;
 		return false;
 	}
 
 	private revealPaths(bucket: Bucket, paths: readonly string[]): void {
 		let changed = false;
 		for (const path of paths) {
-			let folder = "";
-			for (const part of path.split("/").slice(0, -1)) {
-				folder = folder ? `${folder}/${part}` : part;
-				if (this.collapsedFolders.delete(this.folderKey(bucket, folder))) changed = true;
+			for (const key of this.folderKeys(bucket, path)) {
+				if (this.collapsedFolders.delete(key)) changed = true;
 			}
 		}
 		if (!changed) return;
@@ -587,8 +643,15 @@ export class PublishChangesModal extends PublishScreen {
 
 	private refreshSelection(): void {
 		for (const handle of this.sectionEls) {
-			const selected = handle.allItems.filter((item) => this.selected.has(item.path)).length;
-			handle.countEl.setText(`${selected}/${handle.allItems.length} selected`);
+			const selected = handle.matched.filter((item) => this.selected.has(item.path)).length;
+			const total = handle.matched.length;
+			handle.countEl.setText(this.view ? String(total) : `${selected}/${total} selected`);
+			if (handle.checkbox) {
+				const partial = selected > 0 && selected < total;
+				handle.checkbox.toggleClass("is-checked", selected === total);
+				handle.checkbox.toggleClass("is-partial", partial);
+				handle.checkbox.setAttribute("aria-checked", partial ? "mixed" : String(selected === total));
+			}
 			tallyTree(handle.root, this.selected);
 			for (const { node, checkbox, countEl } of handle.folderEls.values()) {
 				const total = node.total ?? 0;
@@ -608,7 +671,7 @@ export class PublishChangesModal extends PublishScreen {
 		}
 		if (this.selectionSummaryEl && this.budget) {
 			this.selectionSummaryEl.setText(
-				`${this.selectedCount}/${totalFiles(this.budget)} selected`,
+				this.view ? `${this.selectedCount} selected` : `${this.selectedCount}/${totalFiles(this.budget)} selected`,
 			);
 		}
 		if (this.publishButtonEl) this.publishButtonEl.disabled = this.selectedCount === 0 || this.resolvingLinks > 0;
@@ -626,19 +689,20 @@ export class PublishChangesModal extends PublishScreen {
 			const matched = this.filterItems(items);
 			if (matched.length === 0) continue;
 			visibleSections += 1;
-			this.renderSection(body, section, items, matched);
+			this.renderSection(body, section, matched);
 		}
 		if (visibleSections === 0) {
 			const empty = body.createDiv({ cls: "glint-empty" });
 			setIcon(empty.createSpan({ cls: "glint-empty-icon" }), "check-circle");
+			if (this.search.trim()) {
+				empty.createEl("p", { text: "No files match the search." });
+				return;
+			}
 			empty.createEl("h3", { text: "Everything is live" });
-			const changedCount = budget.changed.length + budget.new.length + budget.deleted.length;
+
 			empty.createEl("p", {
 				cls: "glint-muted",
-				text:
-					changedCount === 0
-						? "No local changes to publish. Your selected notes match the live site."
-						: "No files match the search.",
+				text: "No local changes to publish. Your selected notes match the live site.",
 			});
 		}
 	}
@@ -647,14 +711,13 @@ export class PublishChangesModal extends PublishScreen {
 		const query = this.search.trim().toLowerCase();
 		if (!query) return items;
 		return items.filter(
-			(item) => item.path.toLowerCase().includes(query) || this.selected.has(item.path),
+			(item) => item.path.toLowerCase().includes(query),
 		);
 	}
 
 	private renderSection(
 		parent: HTMLElement,
 		section: SectionSpec,
-		allItems: DiffItem[],
 		matched: DiffItem[],
 	): void {
 		const wrapper = parent.createDiv({ cls: "glint-section" });
@@ -663,29 +726,23 @@ export class PublishChangesModal extends PublishScreen {
 			attr: { role: "button", tabindex: "0" },
 		});
 		const caret = header.createSpan({ cls: "glint-section-caret" });
+		const selected = matched.filter(item => this.selected.has(item.path)).length;
+		const removal = section.bucket === "deleted" || section.bucket === "unchanged";
+		let checkbox: HTMLButtonElement | undefined;
+		if (!removal) {
+			checkbox = checkboxButton(header, selected === matched.length, selected > 0 && selected < matched.length,
+				"Select " + section.title, next => {
+					for (const item of matched) this.setSelected(item.path, next);
+					if (next) void this.updateLinkedSelection(() => this.selectAndRevealAttachments(matched.map(item => item.path)));
+					else this.refreshSelection();
+				});
+		}
 		header.createSpan({ cls: "glint-section-title", text: section.title });
-		const selected = allItems.filter((item) => this.selected.has(item.path)).length;
-		const countEl = header.createSpan({
-			cls: "glint-section-count",
-			text: `${selected}/${allItems.length} selected`,
-		});
-		const actions = header.createDiv({ cls: "glint-section-actions" });
-		const selectAll = createButton(actions, "Select all");
-		selectAll.addEventListener("click", (event) => {
-			event.stopPropagation();
-			for (const item of allItems) this.setSelected(item.path, true);
-			void this.updateLinkedSelection(() => this.selectAndRevealAttachments(allItems.map((item) => item.path)));
-		});
-		const deselectAll = createButton(actions, "Deselect all");
-		deselectAll.addEventListener("click", (event) => {
-			event.stopPropagation();
-			for (const item of allItems) this.setSelected(item.path, false);
-			this.refreshSelection();
-		});
-
+		const countEl = header.createSpan({ cls: "glint-section-count",
+			text: this.view ? String(matched.length) : `${selected}/${matched.length} selected` });
 		const handle: SectionHandle = {
 			spec: section,
-			allItems,
+			checkbox,
 			matched,
 			root: buildTree(matched),
 			tree: wrapper.createDiv({ cls: "glint-tree" }),
@@ -760,7 +817,7 @@ export class PublishChangesModal extends PublishScreen {
 				cls: "glint-folder-row glint-tree-row",
 				attr: { role: "button", tabindex: "0", "aria-expanded": String(!collapsed) },
 			});
-			row.style.setProperty("--glint-row-indent", `${depth * 18}px`);
+			row.style.setProperty("--glint-row-indent", `${depth * 16}px`);
 			const caret = row.createSpan({ cls: "glint-tree-caret" });
 			setIcon(caret, collapsed ? "chevron-right" : "chevron-down");
 			const checkbox = checkboxButton(
@@ -775,6 +832,7 @@ export class PublishChangesModal extends PublishScreen {
 					else this.refreshSelection();
 				},
 			);
+			if (handle.spec.bucket === "deleted" || handle.spec.bucket === "unchanged") checkbox.remove();
 			const folderIcon = row.createSpan({ cls: "glint-folder-label" });
 			setIcon(folderIcon, "folder");
 			row.createSpan({ cls: "glint-row-name", text: child.name });
@@ -854,7 +912,7 @@ export class PublishChangesModal extends PublishScreen {
 	): void {
 		const checked = this.selected.has(item.path);
 		const row = parent.createDiv({ cls: "glint-file-row glint-tree-row" });
-		row.style.setProperty("--glint-row-indent", `${depth * 18 + 22}px`);
+		row.style.setProperty("--glint-row-indent", `${depth * 16 + 22}px`);
 		row.toggleClass("is-selected", checked);
 		const checkbox = checkboxButton(
 			row,
@@ -869,14 +927,37 @@ export class PublishChangesModal extends PublishScreen {
 			},
 			false,
 		);
-		handle.fileEls.set(item.path, checkbox);
+		const removal = item.bucket === "deleted" || item.bucket === "unchanged";
+		if (removal) {
+			checkbox.remove();
+			row.addClass("glint-live-row");
+		}
+		else handle.fileEls.set(item.path, checkbox);
 		const icon = row.createSpan({ cls: "glint-file-icon" });
 		setIcon(icon, item.kind === "attachment" ? "paperclip" : fileIcon(item.path));
 		const label = row.createDiv({ cls: "glint-file-label" });
 		label.createSpan({ cls: "glint-row-name", text: baseName(item.path) });
 		const folder = parentFolder(item.path);
-		if (folder) label.createSpan({ cls: "glint-row-path", text: folder });
-		createBadge(row, item.bucket, item.bucket);
+		if (!this.view && folder) label.createSpan({ cls: "glint-row-path", text: folder });
+		if (removal && checked) label.createSpan({ cls: "glint-error", text: "Remove from site" });
+		else if (!this.view) createBadge(row, item.bucket, item.bucket);
+		row.oncontextmenu = event => {
+			event.preventDefault();
+			this.showRowMenu(item, event);
+		};
+		if (this.view) {
+			label.setAttribute("role", "button");
+			label.tabIndex = 0;
+			label.onkeydown = event => {
+				if (event.key === "Enter" || event.key === " ") {
+					event.preventDefault();
+					label.click();
+				}
+			};
+			label.onclick = () => this.preview(item);
+			createIconButton(row, "ellipsis", "Actions for " + item.path).onclick = event => this.showRowMenu(item, event);
+			return;
+		}
 		const reason = this.changedSinceReview.has(item.path)
 			? "Changed since review"
 			: this.attachmentSources.has(item.path)
@@ -898,15 +979,31 @@ export class PublishChangesModal extends PublishScreen {
 		});
 	}
 
+	private preview(item: DiffItem): void {
+		if (this.view && this.reviewedRepo) {
+			new PublishReviewModal(this.app, this.plugin, this.reviewedRepo, [item]).open(this.view);
+		} else {
+			new CompareModal(this.app, this.plugin, item).open();
+		}
+	}
+
 	private showRowMenu(item: DiffItem, event: MouseEvent): void {
 		const menu = new Menu();
+		if (item.bucket === "unchanged" || item.bucket === "deleted") {
+			const selected = this.selected.has(item.path);
+			menu.addItem(entry => entry.setTitle(selected ? "Cancel removal" : "Remove from site")
+				.setIcon(selected ? "undo" : "trash-2").onClick(() => {
+					this.setSelected(item.path, !selected);
+					this.render();
+				}));
+		}
 		menu.addItem((entry) =>
 			entry
 				.setTitle("Open file")
 				.setIcon("file-text")
 				.onClick(() => {
-					void this.app.workspace.openLinkText(item.path, "", false);
-					this.close();
+					void this.app.workspace.openLinkText(item.path, "", Boolean(this.view));
+					if (!this.view) this.close();
 				}),
 		);
 		const liveUrl = item.remoteSha ? this.plugin.publishUrlFor(item.path) : null;
@@ -929,7 +1026,7 @@ export class PublishChangesModal extends PublishScreen {
 				entry
 					.setTitle("Compare with live version")
 					.setIcon("git-compare")
-					.onClick(() => new CompareModal(this.app, this.plugin, item).open()),
+					.onClick(() => this.preview(item)),
 			);
 			menu.addSeparator();
 			menu.addItem((entry) =>
@@ -1139,10 +1236,9 @@ export class PublishChangesModal extends PublishScreen {
 		return `Uploading ${Math.min(done + 1, total)} of ${total} files…`;
 	}
 
-	private renderProgress(el: HTMLElement): void {
+	private renderDesktopProgressHeader(el: HTMLElement, title: string): void {
 		const phaseIndex = this.progressPhaseIndex();
 		const header = el.createDiv({ cls: "glint-publish-header" });
-		const title = this.phase === "done" ? "Deploy complete" : this.phase === "build" ? "Deploying site" : "Publishing changes";
 		header.createDiv({ cls: "glint-progress-title", text: title });
 		header.createDiv({
 			cls: "glint-muted",
@@ -1160,13 +1256,38 @@ export class PublishChangesModal extends PublishScreen {
 			chip.createSpan({ text: label });
 		});
 
+	}
+
+	private renderProgress(el: HTMLElement, detailsOpen: boolean): void {
+		const done = this.phase === "done";
+		const title = done ? "Deploy complete" : this.phase === "build" ? "Deploying site" : "Publishing changes";
+		if (this.view) {
+			const status = el.createDiv({ cls: "glint-deploy-summary", attr: { role: "status" } });
+			if (done) setIcon(status.createSpan({ cls: "glint-result-icon is-success" }), "check");
+			status.createDiv({ cls: "glint-progress-title", text: title });
+			const site = this.plugin.getSiteUrl();
+			if (site) status.createDiv({ cls: "glint-muted", text: site.replace(/^https?:\/\//, "") });
+			if (done) status.createDiv({ cls: "glint-muted", text: "Changes may take a few minutes to appear." });
+			if (this.phase === "build") {
+				status.createDiv({ text: this.buildState?.message || "GitHub will finish deploying even if you close this tab." });
+			}
+		} else {
+			this.renderDesktopProgressHeader(el, title);
+		}
+
 		if (this.phase === "publishing") {
 			progressBar(el, 0).addClass("glint-progress-bar");
 			el.createEl("p", { cls: "glint-muted glint-progress-count", text: this.progressCountText() });
 		}
 
 		if (this.commitSha) {
-			const card = el.createDiv({ cls: "glint-result-card" });
+			const details = this.view ? el.createEl("details", { cls: "glint-deploy-details" }) : null;
+			if (details) {
+				details.open = detailsOpen;
+				details.createEl("summary", { text: "Deployment details" });
+				details.createDiv({ cls: "glint-muted", text: this.repoLabel });
+			}
+			const card = (details ?? el).createDiv({ cls: "glint-result-card" });
 			const head = card.createDiv({ cls: "glint-result-head" });
 			setIcon(head.createSpan({ cls: "glint-result-icon is-success" }), "check");
 			const text = head.createDiv();
@@ -1197,11 +1318,12 @@ export class PublishChangesModal extends PublishScreen {
 						window.open(build.run?.html_url ?? "", "_blank");
 					});
 				}
-				if (build?.message) card.createEl("p", { cls: "glint-muted", text: build.message });
+				if (build?.message && !this.view) card.createEl("p", { cls: "glint-muted", text: build.message });
 			}
 		}
 
 		if (this.phase === "publishing") {
+			if (this.view) return;
 			const body = el.createDiv({ cls: "glint-progress-files" });
 			const rows = [...this.fileStates.entries()].slice(0, PROGRESS_ROWS);
 			for (const [path, state] of rows) {
@@ -1224,11 +1346,13 @@ export class PublishChangesModal extends PublishScreen {
 		}
 
 		if (this.phase === "build") {
-			const info = el.createDiv({ cls: "glint-info" });
-			setIcon(info.createSpan({ cls: "glint-info-icon" }), "info");
-			info.createSpan({
-				text: "You can close this window. The deploy continues on GitHub and the status bar updates when it finishes.",
-			});
+			if (!this.view) {
+				const info = el.createDiv({ cls: "glint-info" });
+				setIcon(info.createSpan({ cls: "glint-info-icon" }), "info");
+				info.createSpan({
+					text: "You can close this window. The deploy continues on GitHub and the status bar updates when it finishes.",
+				});
+			}
 			const footer = el.createDiv({ cls: "glint-publish-footer" });
 			if (this.buildState?.run) {
 				const runButton = createButton(footer, "Open workflow run", { icon: "external-link" });
@@ -1248,7 +1372,7 @@ export class PublishChangesModal extends PublishScreen {
 				const open = createButton(footer, "Open live site", { icon: "external-link" });
 				open.addEventListener("click", () => window.open(site, "_blank"));
 			}
-			el.createEl("p", {
+			if (!this.view) el.createEl("p", {
 				cls: "glint-muted",
 				text: "GitHub Pages may take a few minutes to serve the new deploy everywhere.",
 			});

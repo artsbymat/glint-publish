@@ -8,7 +8,7 @@ import { buildTextDiff, looksBinary, TextDiff } from "../publish/TextDiff";
 import { base64ToBytes, bytesToText, formatBytes } from "../utils/format";
 import { baseName, isImagePath, parentFolder } from "../utils/paths";
 import { mimeTypeFor } from "../utils/mime";
-import { createBadge, createButton } from "./kit";
+import { createBadge, createButton, createIconButton } from "./kit";
 
 type ReviewState = "idle" | "loading" | "ready" | "error";
 
@@ -44,14 +44,20 @@ export class PublishReviewModal extends PublishScreen {
 		private readonly plugin: GlintPublishPlugin,
 		private readonly repo: RepoSettings,
 		private readonly items: DiffItem[],
-		private readonly onPublish: () => Promise<void>,
+		private readonly onPublish?: () => Promise<void>,
 	) {
 		super(app);
 	}
 
 	onOpen(): void {
 		this.modalEl.addClass("glint-review-modal");
-		this.titleEl.setText("Review before publishing");
+		this.titleEl.setText(this.onPublish ? "Review before publishing" : "Preview");
+		if (this.view) {
+			const back = createIconButton(this.titleEl, "arrow-left", "Back to selection");
+			this.titleEl.prepend(back);
+			back.onclick = () => this.close();
+		}
+		if (!this.onPublish) for (const item of this.items) this.expanded.add(item.path);
 		this.entries = this.items.map((item) => ({
 			item,
 			state: "idle",
@@ -90,7 +96,7 @@ export class PublishReviewModal extends PublishScreen {
 				const blob = await this.plugin.api.getBlob(repo.owner, repo.name, entry.item.remoteSha);
 				entry.remoteBytes = base64ToBytes(blob.content);
 			}
-			if (this.isText(entry)) {
+			if (this.isText(entry) && (this.onPublish || (entry.remoteBytes && entry.localBytes))) {
 				entry.diff = buildTextDiff(
 					entry.remoteBytes ? bytesToText(entry.remoteBytes) : "",
 					entry.localBytes ? bytesToText(entry.localBytes) : "",
@@ -125,21 +131,11 @@ export class PublishReviewModal extends PublishScreen {
 
 	private render(): void {
 		const el = this.contentEl;
+		const scroll = el.querySelector(".glint-review-list")?.scrollTop ?? 0;
 		el.empty();
-		this.renderSummary(el);
+		if (this.onPublish) this.renderSummary(el);
 
-		const toolbar = el.createDiv({ cls: "glint-review-toolbar" });
-		const expandAll = createButton(toolbar, "Expand all", { icon: "chevrons-up-down" });
-		expandAll.addEventListener("click", () => {
-			const visible = this.entries;
-			const allOpen = visible.every((entry) => this.expanded.has(entry.item.path));
-			for (const entry of visible) {
-				if (allOpen) this.expanded.delete(entry.item.path);
-				else this.expanded.add(entry.item.path);
-			}
-			this.render();
-			if (!allOpen) this.loadExpanded();
-		});
+		if (this.items.length > 1) this.renderExpand(el);
 
 		const list = el.createDiv({ cls: "glint-review-list" });
 		const visible = this.entries;
@@ -160,8 +156,25 @@ export class PublishReviewModal extends PublishScreen {
 			});
 		}
 
-		this.renderFooter(el);
+		list.scrollTop = scroll;
+		if (this.onPublish) this.renderFooter(el);
 		this.loadExpanded();
+	}
+
+	private renderExpand(el: HTMLElement): void {
+		const all = this.entries.every(entry => this.expanded.has(entry.item.path));
+		const text = all ? "Collapse all" : "Expand all";
+		const icon = all ? "chevrons-down-up" : "chevrons-up-down";
+		const expandAll = this.view
+			? createIconButton(el.querySelector<HTMLElement>(".glint-review-summary") ?? el, icon, text)
+			: createButton(el.createDiv({ cls: "glint-review-toolbar" }), text, { icon });
+		expandAll.addEventListener("click", () => {
+			for (const entry of this.entries) {
+				if (all) this.expanded.delete(entry.item.path);
+				else this.expanded.add(entry.item.path);
+			}
+			this.render();
+		});
 	}
 
 	private loadExpanded(): void {
@@ -185,17 +198,18 @@ export class PublishReviewModal extends PublishScreen {
 		for (const [bucket, count] of counts) {
 			parts.push(`${count} ${bucket}`.toLowerCase());
 		}
-		summary.createDiv({
+		if (!this.view) summary.createDiv({
 			cls: "glint-review-title",
 			text: `${this.repo.owner}/${this.repo.name} · ${this.repo.branch} · ${this.repo.contentFolder}/`,
 		});
-		summary.createDiv({ cls: "glint-muted", text: parts.join(" · ") });
+		summary.createDiv({ cls: "glint-muted", text: this.view ? [this.fileCount, ...parts].join(" · ") : parts.join(" · ") });
 		if (counts.has("Remove from site")) {
 			summary.createDiv({
 				cls: "glint-muted",
 				text: "Selected removals delete files from the branch. Local files stay in your vault.",
 			});
 		}
+		if (this.view) return;
 		const lines = summary.createDiv({ cls: "glint-review-counts" });
 		if (this.added > 0) lines.createSpan({ cls: "is-added", text: `+${this.added}` });
 		if (this.removed > 0) lines.createSpan({ cls: "is-removed", text: `−${this.removed}` });
@@ -236,11 +250,14 @@ export class PublishReviewModal extends PublishScreen {
 		label.createSpan({ cls: "glint-row-name", text: baseName(item.path) });
 		const folder = parentFolder(item.path);
 		if (folder) label.createSpan({ cls: "glint-row-path", text: folder });
-		createBadge(head, BUCKET_LABELS[item.bucket] ?? item.bucket, item.bucket);
+		if (!this.onPublish && !entry.localBytes && entry.remoteBytes) createBadge(head, "Live", "unchanged");
+		else if (this.onPublish && (!this.view || !entry.diff || item.bucket === "deleted" || item.bucket === "unchanged")) {
+			createBadge(head, BUCKET_LABELS[item.bucket] ?? item.bucket, item.bucket);
+		}
 		const stats = head.createSpan({ cls: "glint-review-stats" });
 		if (entry.state === "loading") stats.setText("Loading…");
 		else if (entry.state === "error") stats.setText("Cannot load");
-		else if (entry.state === "idle") stats.setText("Open to compare");
+		else if (entry.state === "idle" && !this.view) stats.setText("Open to compare");
 		else if (entry.diff) {
 			if (entry.diff.added > 0) stats.createSpan({ cls: "is-added", text: `+${entry.diff.added}` });
 			if (entry.diff.removed > 0)
@@ -282,6 +299,11 @@ export class PublishReviewModal extends PublishScreen {
 				cls: "glint-callout is-warning",
 				text: "This file is binary. The review shows its size.",
 			});
+			return;
+		}
+		const preview = entry.localBytes ?? entry.remoteBytes;
+		if (!this.onPublish && !entry.diff && preview) {
+			card.createEl("pre", { cls: "glint-note-preview", text: bytesToText(preview) });
 			return;
 		}
 		this.renderDiff(card, entry);
@@ -343,19 +365,21 @@ export class PublishReviewModal extends PublishScreen {
 		}
 	}
 
+	private get fileCount(): string {
+		return this.items.length === 1 ? "1 file" : `${this.items.length} files`;
+	}
+
 	private renderFooter(el: HTMLElement): void {
 		const footer = el.createDiv({ cls: "glint-review-footer" });
-		footer.createSpan({
-			cls: "glint-muted glint-footer-note",
-			text: "Nothing is uploaded until you publish.",
-		});
-		const back = createButton(footer, "Back to selection");
-		back.addEventListener("click", () => this.close());
-		const publish = createButton(footer, "Publish now", { cta: true });
-		publish.addEventListener("click", () => {
+		if (!this.view) {
+			footer.createSpan({ cls: "glint-muted glint-footer-note", text: "Nothing is uploaded until you publish." });
+			createButton(footer, "Back to selection").onclick = () => this.close();
+		}
+		const publish = createButton(footer, this.view ? "Publish " + this.fileCount : "Publish now", { cta: true });
+		publish.onclick = () => {
 			this.close();
-			void this.onPublish();
-		});
+			void this.onPublish?.();
+		};
 	}
 
 	private objectUrl(bytes: Uint8Array, path: string): string {

@@ -1683,11 +1683,12 @@
 	width: 100%;
 	min-height: 0;
 	max-height: none;
-	padding: var(--size-4-3, 12px);
+	padding: var(--size-4-3, 12px) var(--size-4-4, 16px);
 
 	/* Obsidian's floating mobile navigation covers the bottom of the view. */
 	padding-block-end: calc(64px + env(safe-area-inset-bottom, 0px));
-	gap: var(--size-4-3, 12px);
+	gap: var(--size-4-2, 8px);
+	overflow-wrap: anywhere;
 }
 
 .glint-screen-title {
@@ -1705,4 +1706,221 @@
 	min-height: 0;
 	max-height: none;
 	overflow-y: auto;
+}
+
+.glint-publish-screen .glint-publish-header,
+.glint-publish-screen .glint-screen-title,
+.glint-publish-screen .glint-publish-target {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1, 4px);
+}
+
+.glint-publish-screen .glint-publish-target {
+	flex: 1;
+	min-width: 0;
+}
+
+.glint-publish-screen .glint-link {
+	flex: 1;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.glint-publish-screen .glint-publish-target .glint-muted {
+	flex-basis: 100%;
+}
+
+.glint-publish-screen .glint-icon-button {
+	flex: 0 0 44px;
+	width: 44px;
+	height: 44px;
+}
+
+.glint-publish-screen .glint-icon-button svg {
+	width: 18px;
+	height: 18px;
+}
+
+.glint-publish-screen .glint-section {
+	border: 0;
+	border-radius: 0;
+}
+
+.glint-publish-screen .glint-section-header,
+.glint-publish-screen .glint-tree-row {
+	box-sizing: border-box;
+	min-height: 44px;
+	gap: var(--size-4-2, 8px);
+	padding-block: 0;
+	padding-right: 0;
+	flex-wrap: nowrap;
+}
+
+.glint-publish-screen .glint-section-header {
+	padding-inline: var(--size-4-2, 8px);
+	border-radius: var(--radius-s);
+}
+
+.glint-publish-screen .glint-section-count,
+.glint-publish-screen .glint-folder-count {
+	margin-inline: auto 0;
+	white-space: nowrap;
+}
+
+.glint-publish-screen .glint-tree:not(:empty) {
+	padding: 0;
+}
+
+.glint-publish-screen .glint-tree-row {
+	padding-left: min(var(--glint-row-indent), 48px);
+}
+
+.glint-publish-screen .glint-file-row {
+	display: grid;
+	grid-template-columns: auto auto minmax(0, 1fr) 44px;
+}
+
+.glint-publish-screen .glint-live-row {
+	grid-template-columns: auto minmax(0, 1fr) 44px;
+}
+
+.glint-publish-screen .glint-file-label {
+	flex-direction: column;
+	align-items: stretch;
+	justify-content: center;
+	min-height: 44px;
+}
+
+.glint-publish-screen .glint-row-name {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.glint-publish-screen .glint-review-summary {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--size-4-2, 8px);
+}
+
+.glint-publish-screen .glint-review-summary > .glint-muted {
+	grid-column: 1;
+}
+
+.glint-publish-screen .glint-review-summary .glint-icon-button {
+	grid-area: 1 / 2;
+}
+
+.glint-publish-screen .glint-review-head {
+	display: grid;
+	grid-template-columns: auto auto minmax(0, 1fr) auto;
+	gap: var(--size-4-2, 8px);
+	padding: var(--size-4-1, 4px) var(--size-4-2, 8px);
+}
+
+.glint-publish-screen .glint-review-head .glint-badge {
+	grid-area: 1 / 4;
+	max-width: 12ch;
+	white-space: normal;
+}
+
+.glint-publish-screen .glint-review-stats {
+	grid-area: 1 / 4;
+	white-space: nowrap;
+}
+
+.glint-publish-screen .glint-badge + .glint-review-stats:not(:empty) {
+	grid-area: 2 / 3 / auto / 5;
+}
+
+.glint-publish-screen .glint-review-footer .glint-button,
+.glint-publish-screen .glint-publish-footer .glint-button {
+	min-height: 48px;
+}
+
+.glint-publish-screen .glint-review-footer .glint-button {
+	width: 100%;
+}
+
+.glint-publish-screen .glint-publish-footer {
+	justify-content: space-between;
+}
+
+.glint-publish-screen .glint-publish-footer > span + .glint-button {
+	flex: 0 1 50%;
+}
+
+.glint-publish-screen.glint-filter-modal {
+	display: flex;
+	flex-direction: column;
+}
+
+.glint-publish-screen .glint-folder-picker {
+	max-height: none;
+	min-height: 0;
+	flex: 1;
+}
+
+.glint-publish-screen .glint-note-preview {
+	padding: var(--size-4-3, 12px);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.glint-publish-screen .glint-checkbox::before {
+	content: "";
+	position: absolute;
+	inset: -12px -7px;
+}
+
+.glint-publish-screen > .modal-content.glint-scroll-status {
+	overflow-y: auto;
+}
+
+.glint-deploy-summary {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	text-align: center;
+	gap: var(--size-4-3, 12px);
+	padding-block: clamp(16px, 6dvh, 48px) var(--size-4-4, 16px);
+	line-height: 1.5;
+}
+
+.glint-deploy-summary .glint-result-icon {
+	width: 48px;
+	height: 48px;
+}
+
+.glint-deploy-summary .glint-result-icon svg {
+	width: 24px;
+	height: 24px;
+}
+
+.glint-deploy-summary .glint-progress-title {
+	font-size: var(--font-ui-large);
+}
+
+.glint-deploy-details summary {
+	cursor: pointer;
+	padding-block: var(--size-4-3, 12px);
+	color: var(--text-muted);
+}
+
+.glint-deploy-details .glint-result-card {
+	margin-top: var(--size-4-3, 12px);
+}
+
+.glint-deploy-details + .glint-publish-footer {
+	margin-top: auto;
+	border: 0;
+	flex-direction: column;
+	align-items: stretch;
+}
+
+.glint-publish-screen .glint-deploy-details + .glint-publish-footer .glint-button {
+	flex: none;
 }
