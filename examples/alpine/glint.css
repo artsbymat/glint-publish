@@ -1,0 +1,148 @@
+/* Alpine — a quiet mountain notebook. */
+:root:root {
+  --light: #fbfcf8;
+  --lightgray: #dae6de;
+  --gray: #576f66;
+  --darkgray: #30483f;
+  --dark: #103c34;
+  --secondary: #076c56;
+  --tertiary: #a14b20;
+  --highlight: #d7f0e3;
+  --textHighlight: #ffdfae;
+  --mist: #eff5ee;
+  --bodyFont: system-ui, sans-serif;
+  --headerFont: Georgia, serif;
+  --titleFont: var(--headerFont);
+}
+:root:root[saved-theme="dark"] {
+  --light: #102623;
+  --lightgray: #2c4942;
+  --gray: #abc5ba;
+  --darkgray: #d1e6dc;
+  --dark: #f3fff6;
+  --secondary: #80e4bd;
+  --tertiary: #ffb086;
+  --highlight: #244f45;
+  --textHighlight: #674121;
+  --mist: #142e29;
+}
+body { background: var(--light); }
+#glint-root .sidebar { font: 0.86rem/1.55 var(--bodyFont); }
+#glint-root .page-title a {
+  font: bold 1.48rem Georgia, serif;
+  color: var(--dark);
+  letter-spacing: -0.04em;
+}
+#glint-root .page-title a::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 1.3em;
+  height: 1.3em;
+  margin-right: 0.4em;
+  background: var(--secondary);
+  clip-path: polygon(0 85%, 40% 15%, 56% 45%, 71% 25%, 100% 85%);
+}
+#glint-root .search-button {
+  background: var(--light);
+  border: 1px solid var(--lightgray);
+  border-radius: 24px;
+}
+#glint-root .alpine-sky {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 22px;
+  margin: 1rem 0 1.6rem;
+  background: linear-gradient(#91cfc0, #ffe3b6 78%);
+}
+#glint-root .alpine-sky svg {
+  display: block;
+  width: 100%;
+  height: clamp(126px, 14vw, 220px);
+}
+#glint-root .alpine-sky::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 16%;
+  right: 21%;
+  width: clamp(42px, 5vw, 78px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff1b4;
+  box-shadow: 0 0 44px 12px #ffb16b99;
+}
+[saved-theme="dark"] #glint-root .alpine-sky { background: linear-gradient(#112440, #a68d91); }
+[saved-theme="dark"] #glint-root .alpine-sky::before { background: ivory; box-shadow: 0 0 36px #d7eaff66; }
+[saved-theme="dark"] #glint-root .alpine-sky svg { filter: brightness(0.67); }
+#glint-root .page-header .article-title {
+  letter-spacing: -0.045em;
+  font: normal clamp(2.5rem, 4vw, 4rem)/1.06 var(--headerFont);
+  color: var(--dark);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  margin: 0.3em 0;
+}
+#glint-root .note-properties, #glint-root .graph-outer,
+#glint-root article :is(img, video, iframe, .callout, pre) {
+  border-radius: 14px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#glint-root .note-properties { background: var(--mist); }
+#glint-root .note-properties-key { min-width: 9.5em; }
+#glint-root .center > article { font: 1rem/1.82 var(--bodyFont); overflow-wrap: anywhere; }
+#glint-root article :is(p,li) { line-height: 1.82; }
+#glint-root article h2 {
+  font: normal 2rem/1.2 var(--headerFont);
+  letter-spacing: -0.035em;
+  border: none;
+  margin-top: 1.6em;
+}
+#glint-root article h3 { font: 650 1.12rem/1.4 var(--bodyFont); }
+#glint-root article a.internal:not(.tag-link) {
+  text-decoration: underline;
+  text-decoration-color: var(--secondary);
+  text-underline-offset: 4px;
+}
+#glint-root article a.internal:hover { color: var(--tertiary); }
+#glint-root a.tag-link {
+  background: var(--highlight) !important;
+  padding: 0.18em 0.72em;
+  border-radius: 25px;
+}
+#glint-root article blockquote {
+  background: var(--mist);
+  padding: 1rem 1.5rem;
+  border-left: 3px solid var(--secondary);
+  border-radius: 0 16px 16px 0;
+  margin-inline: 0;
+  font: italic 1.22rem/1.6 var(--headerFont);
+}
+#glint-root article th { background: var(--mist); }
+#glint-root article li::marker { color: var(--secondary); }
+#glint-root .alpine-top {
+  display: block;
+  margin: 3rem auto 1rem;
+  border-radius: 30px;
+  border: 1px solid var(--lightgray);
+  background: var(--mist);
+  color: var(--secondary);
+  font: 600 0.88rem var(--bodyFont);
+  padding: 0.8em 1.35em;
+  cursor: pointer;
+}
+#glint-root .alpine-top:hover { background: var(--highlight); }
+#glint-reading-progress { background: #f5955c; }
+@media (min-width: 801px) {
+  #glint-root[data-frame="default"] #glint-body .sidebar.left {
+    background: var(--mist);
+    border-right: none;
+    border-radius: 0 24px 24px 0;
+  }
+}
+@media (max-width: 800px) {
+  #glint-root .page-title a { font-size: 1.1rem; }
+  #glint-root .alpine-sky { margin: 0.7rem 0 1rem; border-radius: 15px; }
+}
