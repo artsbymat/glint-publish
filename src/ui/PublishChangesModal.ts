@@ -1,3 +1,4 @@
+import { assets, assetKey, destination, icon as siteIcon, readLocal, validateIcon, vaultNames } from "../site/Customization";
 import { PublishFileTree, FolderNode, buildTree, tallyTree, collectPaths, updateCheckbox } from "./PublishFileTree";
 import { PublishSelection } from "../publish/PublishSelection";
 import { homepageChanges, pendingHomepageUploads } from "../publish/HomepageChanges";
@@ -24,7 +25,7 @@ import { extractLinkTargets } from "../publish/LinkResolver";
 import { commitFiles } from "../publish/Publisher";
 import { readConfigValues } from "../site/GlintProject";
 import { fetchRemoteContent, RemoteContent } from "../site/RemoteTree";
-import { baseName, isMarkdownPath, parentFolder, toRepoPath } from "../utils/paths";
+import { baseName, isMarkdownPath, parentFolder } from "../utils/paths";
 import { CompareModal } from "./CompareModal";
 import { FilterModal } from "./FilterModal";
 import { PublishReviewModal } from "./PublishReviewModal";
@@ -34,6 +35,7 @@ type Phase = "loading" | "review" | "publishing" | "build" | "done" | "error" | 
 type FileState = "pending" | "uploading" | "uploaded" | "deleting" | "deleted" | "failed";
 
 interface SectionSpec {
+	custom?: boolean;
 	bucket: Bucket;
 	title: string;
 }
@@ -89,6 +91,7 @@ export class PublishChangesModal extends PublishScreen {
 	private loadRatio = 0;
 	private fileStates = new Map<string, FileState>();
 	private changedRows = new Set<string>();
+	private customCollapsed = false;
 	private sectionEls: SectionHandle[] = [];
 	private selectionSummaryEl: HTMLElement | null = null;
 	private publishButtonEl: HTMLButtonElement | null = null;
@@ -168,7 +171,8 @@ export class PublishChangesModal extends PublishScreen {
 		this.reviewKey = cacheKey;
 		const cached = this.plugin.reviewCache;
 		try {
-			if (cached && cached.key === cacheKey && !this.restoreSelection &&
+			const snapshotKey = cacheKey + await assetKey(this.app.vault);
+			if (cached && cached.key === snapshotKey && !this.restoreSelection &&
 				(await this.branchUnchanged(cached.remote, repo))) {
 				this.changedSinceReview.clear();
 				this.applyBudget(cached.remote, cached.budget, new Set(cached.selected));
@@ -184,6 +188,7 @@ export class PublishChangesModal extends PublishScreen {
 				repo.name,
 				repo.branch,
 				repo.contentFolder,
+				true,
 			);
 			this.loadingText = "Comparing local notes with the live site…";
 			this.render();
@@ -221,7 +226,7 @@ export class PublishChangesModal extends PublishScreen {
 			if (preserved) this.selection = preserved;
 			this.collapseDefaults();
 			this.plugin.reviewCache = {
-				key: cacheKey,
+				key: snapshotKey,
 				remote: this.remote,
 				budget,
 				selected: [...defaults],
@@ -484,6 +489,7 @@ export class PublishChangesModal extends PublishScreen {
 			else this.render();
 		});
 		const fold = (expand: boolean) => {
+			this.customCollapsed = !expand;
 			for (const { spec, matched } of this.sectionEls) {
 				if (expand) this.tree.collapsed.delete(spec.bucket);
 				else this.tree.collapsed.add(spec.bucket);
@@ -580,6 +586,13 @@ export class PublishChangesModal extends PublishScreen {
 		const repo = this.reviewedRepo;
 		if (!repo) return;
 		const key = this.reviewKey;
+		if (items.some(item => item.path === siteIcon && !isRemovalBucket(item.bucket))) {
+			const override = ["static/icon.png", "overrides/static/icon.png", "quartz/static/icon.png"].find(path => remote.repoPaths.has(path));
+			if (override) {
+				new Notice("Existing " + override + " takes priority. Resolve it in the repository or deselect the icon.");
+				return;
+			}
+		}
 		const manual = new Set(this.selection.manual);
 		new PublishReviewModal(this.app, this.plugin, repo, items, () => this.publish(items, repo, remote, key, manual), home.paths).open(this.view);
 	}
@@ -636,8 +649,13 @@ export class PublishChangesModal extends PublishScreen {
 		this.sectionEls = [];
 		body.empty();
 		let visibleSections = 0;
+		const custom = this.tree.filterItems([...budget.changed, ...budget.new].filter(item => assets.has(item.path)));
+		if (custom.length) {
+			this.renderSection(body, { bucket: "changed", title: "Site customization", custom: true }, custom);
+			visibleSections++;
+		}
 		for (const section of SECTIONS) {
-			const items = budget[section.bucket];
+			const items = isRemovalBucket(section.bucket) ? budget[section.bucket] : budget[section.bucket].filter(item => !assets.has(item.path));
 			if (items.length === 0) continue;
 			const matched = this.tree.filterItems(items);
 			if (matched.length === 0) continue;
@@ -679,7 +697,7 @@ export class PublishChangesModal extends PublishScreen {
 		const selected = matched.filter(item => this.selected.has(item.path)).length;
 		const removal = isRemovalBucket(section.bucket);
 		let checkbox: HTMLButtonElement | undefined;
-		if (!removal) {
+		if (!removal && !section.custom) {
 			checkbox = checkboxButton(header, selected === matched.length, selected > 0 && selected < matched.length,
 				"Select " + section.title, next => {
 					for (const item of matched) this.selection.set(item.path, next);
@@ -707,7 +725,8 @@ export class PublishChangesModal extends PublishScreen {
 		this.paintSection(handle);
 
 		const toggle = (): void => {
-			if (this.tree.collapsed.has(section.bucket)) this.tree.collapsed.delete(section.bucket);
+			if (section.custom) this.customCollapsed = !this.customCollapsed;
+			else if (this.tree.collapsed.has(section.bucket)) this.tree.collapsed.delete(section.bucket);
 			else this.tree.collapsed.add(section.bucket);
 			this.paintSection(handle);
 		};
@@ -722,7 +741,7 @@ export class PublishChangesModal extends PublishScreen {
 	}
 
 	private paintSection(handle: SectionHandle): void {
-		const collapsed = this.tree.collapsed.has(handle.spec.bucket);
+		const collapsed = handle.spec.custom ? this.customCollapsed : this.tree.collapsed.has(handle.spec.bucket);
 		handle.caret.parentElement?.setAttribute("aria-expanded", String(!collapsed));
 		setIcon(handle.caret, collapsed ? "chevron-right" : "chevron-down");
 		handle.tree.empty();
@@ -916,7 +935,7 @@ export class PublishChangesModal extends PublishScreen {
 			const compare = createIconButton(actions, "git-compare", `Compare ${item.path} with live`);
 			compare.addEventListener("click", (event) => {
 				event.stopPropagation();
-				new CompareModal(this.app, this.plugin, item).open();
+				this.preview(item);
 			});
 		}
 		const more = createIconButton(actions, "more-horizontal", `Actions for ${item.path}`);
@@ -937,7 +956,7 @@ export class PublishChangesModal extends PublishScreen {
 	}
 
 	private preview(item: DiffItem): void {
-		if (this.view && this.reviewedRepo) {
+		if ((this.view || assets.has(item.path)) && this.reviewedRepo) {
 			new PublishReviewModal(this.app, this.plugin, this.reviewedRepo, [item]).open(this.view);
 		} else {
 			new CompareModal(this.app, this.plugin, item).open();
@@ -953,6 +972,11 @@ export class PublishChangesModal extends PublishScreen {
 					this.selection.set(item.path, !selected);
 					this.render();
 				}));
+		}
+		if (assets.has(item.path)) {
+			menu.addItem(entry => entry.setTitle("Review customization").setIcon("eye").onClick(() => this.preview(item)));
+			menu.showAtMouseEvent(event);
+			return;
 		}
 		menu.addItem((entry) =>
 			entry
@@ -1051,23 +1075,18 @@ export class PublishChangesModal extends PublishScreen {
 				const path = item.path;
 				if (isRemovalBucket(item.bucket)) {
 					this.fileStates.set(path, "deleting");
-					deletions.push(toRepoPath(repo.contentFolder, path));
+					deletions.push(destination(repo.contentFolder, path));
 					continue;
 				}
 				if (item.bucket !== "new" && item.bucket !== "changed") continue;
-				const file = this.app.vault.getAbstractFileByPath(path);
-				if (!(file instanceof TFile)) {
-					throw new ReviewConflict(`${path} is no longer in the vault. Review the latest changes.`);
-				}
+				const stat = assets.has(path) ? await this.app.vault.adapter.stat(path) : this.app.vault.getFileByPath(path)?.stat;
+				if (!stat) throw new ReviewConflict(path + " is no longer in the vault. Review the latest changes.");
 				upserts.push({
-					repoPath: toRepoPath(repo.contentFolder, path),
-					size: file.stat.size,
+					repoPath: destination(repo.contentFolder, path),
+					size: stat.size,
 					read: async () => {
-						const current = this.app.vault.getAbstractFileByPath(path);
-						if (!(current instanceof TFile)) {
-							throw new ReviewConflict(`${path} is no longer in the vault.`);
-						}
-						const bytes = new Uint8Array(await this.app.vault.readBinary(current));
+						const bytes = await readLocal(this.app.vault, path);
+						if (path === siteIcon) await validateIcon(bytes);
 						if (await gitBlobSha(bytes) !== item.blobSha) {
 							throw new ReviewConflict(`${path} changed in the vault. Review the latest changes.`);
 						}
@@ -1097,9 +1116,9 @@ export class PublishChangesModal extends PublishScreen {
 					}
 				},
 				onFile: (repoPath, state) => {
-					const vaultPath = repoPath.startsWith(`${repo.contentFolder}/`)
+					const vaultPath = vaultNames.get(repoPath) ?? (repoPath.startsWith(`${repo.contentFolder}/`)
 						? repoPath.slice(repo.contentFolder.length + 1)
-						: repoPath;
+						: repoPath);
 					this.fileStates.set(vaultPath, state);
 					this.changedRows.add(vaultPath);
 					this.updateProgressRows();

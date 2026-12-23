@@ -1,3 +1,4 @@
+import { assets, scanAssets } from "../site/Customization";
 import { App, TFile } from "obsidian";
 import { HashCache } from "../utils/cache";
 import { isDotPath, isInFolder, isNotePath } from "../utils/paths";
@@ -27,7 +28,7 @@ export class VaultScanner {
 	async scan(remotePaths: ReadonlySet<string>, onProgress?: (progress: ScanProgress) => void): Promise<ScanResult> {
 		const { vault } = this.app;
 		const allFiles = vault.getFiles().filter((file) =>
-			!isDotPath(file.path) && !isInFolder(file.path, vault.configDir),
+			!assets.has(file.path) && !isDotPath(file.path) && !isInFolder(file.path, vault.configDir),
 		);
 		const referenced = collectReferencedPaths(this.app, allFiles);
 		const candidates = allFiles.filter((file) => {
@@ -64,6 +65,9 @@ export class VaultScanner {
 			});
 			done += 1;
 			onProgress?.({ done, total: candidates.length, path: file.path });
+		}
+		for (const asset of await scanAssets(vault)) {
+			files.push({ ...asset, resolved: resolveSelection(asset.path, undefined, this.filters) });
 		}
 		return { files, referenced };
 	}

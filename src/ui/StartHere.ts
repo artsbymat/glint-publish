@@ -1,3 +1,4 @@
+import { assets } from "../site/Customization";
 import { App, ConfirmationModal, FuzzySuggestModal, Notice, TFile } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { resolveSelection } from "../publish/SelectionRules";
@@ -74,7 +75,7 @@ export async function initialHome(plugin: GlintPublishPlugin, path: string, excl
 	const attachments = [];
 	for (const target of Object.keys(metadataCache.resolvedLinks[path] ?? {})) {
 		const file = vault.getFileByPath(target);
-		if (!file || isNotePath(target) || isDotPath(target) ||
+		if (!file || assets.has(target) || isNotePath(target) || isDotPath(target) ||
 			resolveSelection(target, undefined, { included: [], excluded }) === "excluded") continue;
 		attachments.push({ repoPath: folder + "/" + target, bytes: new Uint8Array(await vault.readBinary(file)) });
 	}

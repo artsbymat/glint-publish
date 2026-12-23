@@ -1,3 +1,4 @@
+import { assets } from "../site/Customization";
 import { isNotePath } from "../utils/paths";
 import { ResolvedSelection } from "./SelectionRules";
 
@@ -70,7 +71,8 @@ export function classifyFiles(input: DiffInput): DiffBudget {
 			continue;
 		}
 
-		const visibleAttachment = file.kind === "note" || referenced.has(file.path) || Boolean(remoteFile);
+		const custom = assets.has(file.path);
+		const visibleAttachment = custom || file.kind === "note" || referenced.has(file.path) || Boolean(remoteFile);
 		if (!visibleAttachment) continue;
 		seen.add(file.path);
 
@@ -81,8 +83,8 @@ export function classifyFiles(input: DiffInput): DiffBudget {
 				kind: file.kind,
 				blobSha: file.blobSha,
 				resolved: file.resolved,
-				defaultChecked: file.resolved === "included",
-				reason: file.kind === "attachment" ? "Linked file" : undefined,
+				defaultChecked: !custom && file.resolved === "included",
+				reason: custom ? "Site customization" : file.kind === "attachment" ? "Linked file" : undefined,
 			});
 			continue;
 		}
@@ -95,7 +97,8 @@ export function classifyFiles(input: DiffInput): DiffBudget {
 				blobSha: file.blobSha,
 				remoteSha: remoteFile.blobSha,
 				resolved: file.resolved,
-				defaultChecked: file.kind === "note" || file.resolved === "included",
+				defaultChecked: !custom && (file.kind === "note" || file.resolved === "included"),
+				...(custom ? { reason: "Replaces " + assets.get(file.path) } : {}),
 			});
 			continue;
 		}

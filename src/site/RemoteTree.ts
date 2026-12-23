@@ -1,3 +1,4 @@
+import { assets, vaultNames } from "./Customization";
 import { GitHubApi, GitHubBlob } from "../github/GitHubApi";
 import { BUILD_SCRIPT_PATH, CONFIG_PATH, WORKFLOW_PATH } from "../constants";
 import { VERSION_PATH } from "./GlintProject";
@@ -28,7 +29,11 @@ export async function fetchRemoteContent(
 	repo: string,
 	branch: string,
 	contentFolder: string,
+	customization = false,
 ): Promise<RemoteContent> {
+	if (customization && [...assets.values()].some(path => toVaultPath(contentFolder, path) !== null)) {
+		throw new RemoteTreeError("Choose a content folder outside the site customization paths.");
+	}
 	const ref = await api.getBranch(owner, repo, branch);
 	const baseCommitSha = ref.commit.sha;
 	const baseTreeSha = ref.commit.commit.tree.sha;
@@ -52,7 +57,12 @@ export async function fetchRemoteContent(
 			configEntry = { sha: entry.sha };
 			continue;
 		}
-		const vaultPath = toVaultPath(contentFolder, entry.path);
+		const contentPath = toVaultPath(contentFolder, entry.path);
+		const asset = customization ? vaultNames.get(entry.path) : undefined;
+		if (customization && contentPath && assets.has(contentPath)) {
+			throw new RemoteTreeError("Content overlaps a reserved Glint customization path: " + entry.path + ". Rename the content file before publishing.");
+		}
+		const vaultPath = asset ?? contentPath;
 		if (!vaultPath || isDotPath(vaultPath)) continue;
 		files.set(vaultPath, { path: vaultPath, blobSha: entry.sha });
 	}

@@ -1,3 +1,4 @@
+import { assets } from "../site/Customization";
 import { DiffBudget, DiffItem, sectionEntries } from "./DiffEngine";
 import { isRemovalBucket } from "./PublishPlan";
 
@@ -31,7 +32,7 @@ export class PublishSelection {
 	}
 
 	link(source: string, item: DiffItem): boolean {
-		if (!this.paths.has(source) || isRemovalBucket(item.bucket) || item.resolved === "excluded") return false;
+		if (assets.has(item.path) || !this.paths.has(source) || isRemovalBucket(item.bucket) || item.resolved === "excluded") return false;
 		if (item.kind === "attachment") {
 			if (this.omitted.has(item.path)) return false;
 			const sources = this.sources.get(item.path) ?? new Set<string>();

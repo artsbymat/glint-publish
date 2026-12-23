@@ -1,3 +1,4 @@
+import { renderAsset } from "./Customization";
 import {
 	App,
 	ConfirmationModal,
@@ -113,6 +114,21 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 						render: (setting) => this.renderSiteConfig(setting),
 					},
 				],
+			},
+			{
+				type: "group",
+				heading: "Site customization",
+				items: ([
+					["Custom CSS", "glint.css"], ["Custom JavaScript", "glint.js"], ["Site icon", "glint-icon.png"],
+				] as const).map(([name, path]) => ({
+					name,
+					render: (setting: Setting) => void renderAsset(this.app, setting, path, () => {
+						this.plugin.customizationRevision++;
+						this.plugin.invalidateReviewCache();
+						this.update();
+						new Notice("Saved locally. Select " + path + " in Publish changes.");
+					}),
+				})),
 			},
 			{
 				type: "group",

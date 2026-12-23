@@ -1,6 +1,7 @@
+import { assets, readLocal } from "../site/Customization";
 import { isRemovalBucket, publishPlan } from "../publish/PublishPlan";
 import { PublishScreen } from "./PublishView";
-import { App, Component, MarkdownRenderer, TFile, getFrontMatterInfo, setIcon } from "obsidian";
+import { App, Component, MarkdownRenderer, getFrontMatterInfo, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import type { RepoSettings } from "../settings";
 import { gitBlobSha } from "../publish/BlobHash";
@@ -90,9 +91,7 @@ export class PublishReviewModal extends PublishScreen {
 		this.loading += 1;
 		try {
 			if (entry.item.bucket === "new" || entry.item.bucket === "changed") {
-				const localFile = this.app.vault.getAbstractFileByPath(entry.item.path);
-				if (!(localFile instanceof TFile)) throw new Error("This file is no longer in the vault.");
-				const bytes = new Uint8Array(await this.app.vault.readBinary(localFile));
+				const bytes = await readLocal(this.app.vault, entry.item.path);
 				if (await gitBlobSha(bytes) !== entry.item.blobSha) {
 					throw new Error("This file changed after selection. Reload the comparison before publishing.");
 				}
@@ -216,6 +215,15 @@ export class PublishReviewModal extends PublishScreen {
 			text: `${this.repo.owner}/${this.repo.name} · ${this.repo.branch} · ${this.repo.contentFolder}/`,
 		});
 		summary.createDiv({ cls: "glint-muted", text: plan.summary });
+		for (const item of this.items) {
+			const target = assets.get(item.path);
+			if (!target) continue;
+			const action = isRemovalBucket(item.bucket) ? "Remove" : item.remoteSha ? "Replace existing" : "Add";
+			summary.createDiv({ text: action + " " + target });
+			if (item.path === "glint.js" && !isRemovalBucket(item.bucket)) {
+				summary.createDiv({ cls: "glint-muted", text: "This script will run in visitors’ browsers. Review it before publishing." });
+			}
+		}
 		if (plan.removals) {
 			summary.createDiv({
 				cls: "glint-muted",

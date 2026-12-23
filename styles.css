@@ -2028,3 +2028,13 @@
 	line-height: 1.5;
 	margin: 0;
 }
+
+.glint-asset-editor {
+	width: 100%;
+	min-height: 50vh;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+	line-height: 1.5;
+	tab-size: 2;
+	resize: vertical;
+}

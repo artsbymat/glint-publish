@@ -175,12 +175,14 @@ export default class GlintPublishPlugin extends Plugin {
 	}
 
 	reviewCache: ReviewCache | null = null;
+	customizationRevision = 0;
 
 	reviewCacheKey(): string {
 		const filters = this.settings.filters;
 		return JSON.stringify({
 			repo: this.settings.repo,
 			pendingHome: this.settings.pendingHome,
+			customizationRevision: this.customizationRevision,
 			included: filters.included,
 			excluded: filters.excluded,
 		});

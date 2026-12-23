@@ -2,7 +2,7 @@
 
 Publish selected notes from Obsidian as a [Glint](https://github.com/artsbymat/glint) site hosted on GitHub Pages.
 
-Glint Publish keeps the repository as the source of truth. Your vault stays local; only the notes and attachments you select are committed. GitHub Actions builds the site with a pinned Glint release and deploys `public/` to Pages.
+Glint Publish keeps the repository as the source of truth. Your vault stays local; only the notes, attachments and site customizations you select are committed. GitHub Actions builds the site with a pinned Glint release and deploys `public/` to Pages.
 
 ## What it does
 
@@ -68,6 +68,23 @@ Configure included and excluded folders in **Settings → Glint Publish** or fro
 Glint still handles `unlisted`, `password`, and `stealth` frontmatter during the build. Start here edits only the homepage permalink. During setup this edit is saved locally after the GitHub commit succeeds.
 
 If an existing repository enables the `explicit-publish` plugin, Glint hides notes without `publish: true`. Setup offers to turn that plugin off. Otherwise, keep both mechanisms in mind when selecting notes.
+
+## Site customization
+
+Open **Settings → Glint Publish → Site customization**. Create or edit the files here, or place them directly at the root of your vault. CSS and JavaScript can be hidden in Obsidian’s file explorer.
+
+| Vault file | Repository destination | Purpose |
+| --- | --- | --- |
+| `glint.css` | `assets/styles/glint.css` | Override theme colors, fonts and layout. |
+| `glint.js` | `assets/scripts/glint.js` | Run an ES module in the published site. |
+| `glint-icon.png` | `assets/images/icon.png` | Supply a square PNG for favicon generation. |
+
+1. Choose **Create** for CSS or JavaScript. The CSS template includes commented examples for light and dark themes. For example, uncomment `--secondary` in each palette to change link colors. The JavaScript template handles initial load and Glint’s `nav` event. Only publish code you trust.
+2. Choose **Choose image** for the icon. Use one square PNG, for example 32, 128, 192 or 512 pixels wide. Replacing the local copy requires confirmation. If the project has a higher-priority static icon, resolve it in the repository first.
+3. Save locally. In **Publish changes → Site customization**, select each new or changed file explicitly. Check the destination and any replacement in **Review and publish**. These files share the same commit as the selected notes.
+4. To remove a customization, use **Remove from site** under **Live files** or **Missing or excluded locally** and confirm in review. The vault copy stays local. To revert an edited live file, remove the local copy first or restore its previous contents.
+
+The three root names are reserved. If the repository already has an ordinary attachment with one of these names directly inside its content folder, move it before using this feature. Files in nested vault folders retain their normal attachment behavior. Existing project styles and scripts with different names stay in place.
 
 ## Site settings
 
