@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildPreviewConfig, readConfigValues } from "../src/site/GlintProject";
 
 // Obsidian provides require() on desktop, where this module may load.
-vi.stubGlobal("require", createRequire(import.meta.url));
+vi.stubGlobal("window", { require: createRequire(import.meta.url) });
 Object.assign(Platform, { isDesktop: true });
 const { archiveName, installedVersions, removePrograms, verifyArchive } = await import("../src/site/LocalGlint");
 
@@ -36,7 +36,7 @@ describe("site preview", () => {
 
 	it("does not load Node.js modules on mobile", async () => {
 		const load = vi.fn();
-		vi.stubGlobal("require", load);
+		vi.stubGlobal("window", { require: load });
 		vi.resetModules();
 		const { Platform: mobile } = await import("obsidian");
 		Object.assign(mobile, { isDesktop: false });

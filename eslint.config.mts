@@ -67,6 +67,13 @@ export default defineConfig(
 		},
 	},
 	{
+		files: ["src/**/*.ts"],
+		rules: {
+			// The community plugin review checks this too.
+			"@typescript-eslint/no-require-imports": "error",
+		},
+	},
+	{
 		files: ["vitest.config.ts"],
 		rules: {
 			"import/no-nodejs-modules": "off",

@@ -2,6 +2,13 @@ import { Platform, requestUrl } from "obsidian";
 import { GLINT_RELEASES } from "../constants";
 import { assets } from "./Customization";
 
+declare global {
+	interface Window {
+		/** Added by Electron, so only on desktop. */
+		require: NodeJS.Require;
+	}
+}
+
 const node = loadNode();
 const { createHash } = node.crypto;
 const { existsSync, rmSync, unwatchFile, watchFile } = node.fs;
@@ -24,13 +31,13 @@ const PROGRAM = process.platform === "win32" ? "glint.exe" : "glint";
 function loadNode() {
 	if (!Platform.isDesktop) throw new Error("The preview works only on desktop.");
 	return {
-		childProcess: require("child_process") as typeof import("child_process"),
-		crypto: require("crypto") as typeof import("crypto"),
-		fs: require("fs") as typeof import("fs"),
-		files: require("fs/promises") as typeof import("fs/promises"),
-		os: require("os") as typeof import("os"),
-		path: require("path") as typeof import("path"),
-		util: require("util") as typeof import("util"),
+		childProcess: window.require("child_process") as typeof import("child_process"),
+		crypto: window.require("crypto") as typeof import("crypto"),
+		fs: window.require("fs") as typeof import("fs"),
+		files: window.require("fs/promises") as typeof import("fs/promises"),
+		os: window.require("os") as typeof import("os"),
+		path: window.require("path") as typeof import("path"),
+		util: window.require("util") as typeof import("util"),
 	};
 }
 
