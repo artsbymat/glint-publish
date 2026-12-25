@@ -28,6 +28,9 @@ export type LogEvent =
 	| "homepage change failed"
 	| "preview failed"
 	| "live restore failed"
+	| "site preview started"
+	| "site preview ready"
+	| "site preview failed"
 	| "unexpected error"
 	| `build failed at ${BuildStep}`
 	| `build ${BuildPhase}`;

@@ -2,6 +2,7 @@ import { readFeatures, writeFeatures } from "./SiteFeatures";
 import { isMap, isSeq, parseDocument, stringify, type Document } from "yaml";
 import { BUILD_SCRIPT_PATH, CONFIG_PATH, WORKFLOW_PATH } from "../constants";
 import { isDotPath } from "../utils/paths";
+import { assets } from "./Customization";
 
 export const VERSION_PATH = ".glint-version";
 
@@ -143,6 +144,18 @@ export function readConfigValues(text: string): LoadedConfigValues | null {
 	} catch {
 		return null;
 	}
+}
+
+/** The live configuration, without the files the plugin keeps out of the site. */
+export function buildPreviewConfig(text: string, excludedFolders: readonly string[]): string {
+	const values = readConfigValues(text);
+	if (!values) throw new Error(`${CONFIG_PATH} is not valid YAML. Fix it in the repository, then try again.`);
+	const document = parseDocument(text);
+	document.setIn(["configuration", "ignorePatterns"], [
+		...values.ignorePatterns,
+		...[...excludedFolders, ...assets.keys()].map(path => path.replace(/[\\*?[\]{}!]/g, "\\$&")),
+	]);
+	return document.toString();
 }
 
 export function readConfigFeatures(text: string, version: string | null): Map<string, boolean> {

@@ -46,6 +46,7 @@ import { FilterModal } from "./ui/FilterModal";
 import { OnboardingModal } from "./ui/OnboardingModal";
 import { PublishChangesModal } from "./ui/PublishChangesModal";
 import { GlintPublishSettingTab } from "./ui/SettingsTab";
+import { SitePreview } from "./ui/SitePreview";
 import { StatusBarView } from "./ui/StatusBar";
 import { copyText, createButton, openExternal } from "./ui/kit";
 
@@ -56,6 +57,9 @@ export default class GlintPublishPlugin extends Plugin {
 	onboarding!: OnboardingService;
 	siteSettings!: SiteSettingsService;
 	buildWatcher!: BuildWatcher;
+
+	/** Only on desktop, where Glint can run. */
+	sitePreview: SitePreview | null = null;
 
 	private tokenStore!: SecretTokens;
 	private hashCache!: HashCache;
@@ -97,6 +101,11 @@ export default class GlintPublishPlugin extends Plugin {
 		this.hashCache = new HashCache(`vault:${this.app.vault.getName()}`);
 
 		this.registerView(PUBLISH_VIEW, leaf => new PublishView(leaf, () => new PublishChangesModal(this.app, this)));
+		if (Platform.isDesktop) {
+			this.sitePreview = new SitePreview(this);
+			// Closing Obsidian does not unload plugins.
+			this.registerDomEvent(window, "beforeunload", () => this.sitePreview?.stop());
+		}
 		this.addSettingTab(new GlintPublishSettingTab(this.app, this));
 		this.registerMenus();
 		this.registerCommands();
@@ -157,6 +166,7 @@ export default class GlintPublishPlugin extends Plugin {
 
 	onunload(): void {
 		this.buildWatcher?.stop();
+		this.sitePreview?.stop();
 	}
 
 	async loadSettings(): Promise<void> {
@@ -197,6 +207,7 @@ export default class GlintPublishPlugin extends Plugin {
 	}
 
 	private logout(): void {
+		this.sitePreview?.stop();
 		this.auth.logout();
 		const next = clearSession(this.settings);
 		this.settings = next;
@@ -518,6 +529,23 @@ export default class GlintPublishPlugin extends Plugin {
 			name: "Open site",
 			callback: () => this.openLiveSite(),
 		});
+		if (this.sitePreview) {
+			const preview = this.sitePreview;
+			this.addCommand({
+				id: "preview-site",
+				name: "Preview site",
+				callback: () => void preview.open(),
+			});
+			this.addCommand({
+				id: "stop-preview",
+				name: "Stop site preview",
+				checkCallback: checking => {
+					if (preview.state === "off") return false;
+					if (!checking) preview.stop();
+					return true;
+				},
+			});
+		}
 		this.addCommand({
 			id: "open-compare",
 			name: "Compare this file with live version",

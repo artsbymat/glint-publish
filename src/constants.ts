@@ -1,5 +1,6 @@
 export const GITHUB_API = "https://api.github.com";
 export const GITHUB_WEB = "https://github.com";
+export const GLINT_RELEASES = "https://github.com/artsbymat/glint/releases";
 export const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
 export const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 export const GITHUB_DEVICE_VERIFY_URL = "https://github.com/login/device";

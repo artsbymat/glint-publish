@@ -66,7 +66,8 @@ export default defineConfig(
 		},
 	},
 	{
-		files: ["vitest.config.ts"],
+		// LocalGlint loads through a dynamic import, only on desktop.
+		files: ["vitest.config.ts", "src/site/LocalGlint.ts"],
 		rules: {
 			"import/no-nodejs-modules": "off",
 			"obsidianmd/no-nodejs-modules": "off",

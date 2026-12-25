@@ -89,6 +89,15 @@ Open **Settings → Glint Publish → Appearance**. Create or edit the files her
 
 The three root names are reserved. If the repository already has an ordinary attachment with one of these names directly inside its notes folder, move it before using this feature. Files in nested vault folders retain their normal attachment behavior. Existing project styles and scripts with different names stay in place.
 
+## Preview on your computer
+
+On desktop, run **Preview site** or choose **Settings → Glint Publish → Preview → Start**. The plugin builds the site with the same Glint version and configuration as your repository, opens it in your browser, and rebuilds it when you save a note, `glint.css`, `glint.js` or `glint-icon.png`. Stop it from the status bar, from settings, or by closing Obsidian.
+
+- The first preview asks before it downloads Glint, about 15 MB. The plugin checks the archive against the release’s `SHA256SUMS` and keeps the program in your user cache folder, outside the vault. A new Glint version asks again and replaces the old one. To delete the program, choose **Settings → Glint Publish → Advanced → Glint on this computer → Remove**.
+- The preview shows every file that is not in an excluded folder, including notes you have not published. Only this computer can open it, and nothing is uploaded.
+- Generated pages stay in the cache folder while the preview runs and are deleted when it stops. A vault with 10,000 notes took about a minute, 1.4 GB of memory and 450 MB of disk space.
+- Social images are skipped. Files you added directly to the repository, such as other styles, components or local plugins, are not included.
+
 ## Site settings
 
 `glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. The site address, branch and notes folder are under **Advanced**; branch and notes folder stay local to the vault. Use **Homepage → Change** to switch homepages locally. Move or rename a root `index.md` first. Review the old and new notes together in **Publish changes**. If the replacement homepage is missing or excluded, restore it or adjust filters first. For an old homepage that is missing locally, choose **Remove from site** explicitly.
@@ -107,11 +116,11 @@ The plugin writes:
 - `scripts/build-site.sh` — downloads the pinned Glint release, verifies `SHA256SUMS`, and runs `glint build`.
 - `.github/workflows/deploy.yml` — builds with `--cache-dir .glint-cache`, restores and saves snapshots on pushes, and deploys `public/` with GitHub Pages actions.
 
-GitHub Pages serves the deployed artifact. The plugin does not run a local preview server and does not keep a copy of the remote tree beyond the current review.
+GitHub Pages serves the deployed artifact. The plugin does not keep a copy of the remote tree beyond the current review.
 
 ## Privacy and security
 
-- The plugin talks only to `api.github.com` and GitHub's OAuth endpoints.
+- The plugin talks only to `api.github.com` and GitHub's OAuth endpoints. If you approve the preview download, it also gets Glint from `github.com/artsbymat/glint` and runs it on your computer.
 - When you review publishing changes, Glint Publish lists vault paths locally to find notes and linked attachments and compare them with the site. It uploads only the content you approve. The folder picker lists folders locally.
 - Device codes and site links are selectable, and are copied only when you choose a copy button.
 - Tokens are read and written through Obsidian SecretStorage. Logging out clears them.

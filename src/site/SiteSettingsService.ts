@@ -50,6 +50,13 @@ export class SiteSettingsService {
 		return { ...values, exists: true, version, features: readConfigFeatures(remote.config.text, version) };
 	}
 
+	/** What a local build needs to match the live one. */
+	async loadBuild(repo: RepoSettings): Promise<{ config: string; version: string | null }> {
+		const remote = await fetchRemoteContent(this.api, repo.owner, repo.name, repo.branch, repo.contentFolder);
+		if (!remote.config) throw new Error(`No ${CONFIG_PATH} found in this repository.`);
+		return { config: remote.config.text, version: await this.readVersion(repo, remote) };
+	}
+
 	private async readBuildFiles(repo: RepoSettings, remote: RemoteContent) {
 		const [script = "", workflow = "", pin = ""] = await Promise.all([BUILD_SCRIPT_PATH, WORKFLOW_PATH, VERSION_PATH].map(async (path) => {
 			const sha = remote.buildFiles.get(path);

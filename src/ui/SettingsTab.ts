@@ -82,6 +82,11 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 							createButton(setting.controlEl, "Open site", { icon: "external-link" }).onclick = () => this.plugin.openLiveSite();
 						},
 					},
+					...(this.plugin.sitePreview ? [{
+						name: "Preview",
+						desc: "See your site on this computer before you publish. It updates as you write.",
+						render: (setting: Setting) => this.renderPreview(setting, this.plugin.sitePreview),
+					}] : []),
 					{
 						name: "Site title",
 						desc: this.siteError || "Shown at the top of your site.",
@@ -212,6 +217,11 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 							desc: this.site?.version ?? "Builds your site.",
 							render: (setting) => this.renderBuildVersion(setting),
 						},
+						...(this.plugin.sitePreview ? [{
+							name: "Glint on this computer",
+							desc: "Used only for the preview.",
+							render: (setting: Setting) => void this.renderLocalGlint(setting, this.plugin.sitePreview),
+						}] : []),
 					],
 				}],
 			},
@@ -348,6 +358,49 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			this.saving = false;
 			this.update();
 		}
+	}
+
+	private renderPreview(setting: Setting, preview: GlintPublishPlugin["sitePreview"]): (() => void) | void {
+		if (!preview) return;
+		const draw = (): void => {
+			const { state } = preview;
+			setting.controlEl.empty();
+			if (state !== "off") {
+				createButton(setting.controlEl, state === "running" ? "Stop" : "Cancel").onclick = () => preview.stop();
+			}
+			const open = createButton(setting.controlEl, state === "starting" ? "Building…" : state === "running" ? "Open" : "Start");
+			open.disabled = state === "starting";
+			open.onclick = () => void preview.open();
+		};
+		preview.onChange = draw;
+		draw();
+		return () => {
+			if (preview.onChange === draw) preview.onChange = null;
+		};
+	}
+
+	private async renderLocalGlint(setting: Setting, preview: GlintPublishPlugin["sitePreview"]): Promise<void> {
+		if (!preview) return;
+		const versions = await preview.installedVersions();
+		setting.controlEl.empty();
+		setting.setDesc(versions.length ? `${versions.join(", ")}. Used only for the preview.` : "Not downloaded. The preview asks before it downloads Glint.");
+		if (!versions.length) return;
+		const remove = createButton(setting.controlEl, "Remove");
+		remove.onclick = async () => {
+			if (preview.state === "starting") {
+				new Notice("Wait until the preview is ready, or cancel it first.");
+				return;
+			}
+			remove.disabled = true;
+			try {
+				await preview.removeGlint();
+				new Notice("Glint was removed from this computer. Your site and notes are unchanged.");
+			} catch (error) {
+				this.plugin.log.error("settings failed", error);
+				new Notice("Could not remove Glint. Stop previews in other vaults, then try again.");
+			}
+			void this.renderLocalGlint(setting, preview);
+		};
 	}
 
 	private renderSetup(setting: Setting): void {
