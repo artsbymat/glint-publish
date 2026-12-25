@@ -1,7 +1,7 @@
 {
 	"id": "glint-publish",
 	"name": "Glint Publish",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"minAppVersion": "1.13.0",
 	"description": "Publish selected notes to a Glint site hosted on GitHub Pages.",
 	"author": "artsbymat",
