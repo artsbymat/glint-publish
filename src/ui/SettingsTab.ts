@@ -255,7 +255,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 		const repo = { ...this.plugin.settings.repo };
 		this.loadingSite = true;
 		try {
-			const site = await this.plugin.siteSettings.load(repo);
+			const site = await this.plugin.siteSettings.load(repo, true);
 			if (!sameRepo(repo, this.plugin.settings.repo)) {
 				// The branch or folder changed while loading. The update below reads the new one.
 			} else if (site.exists) {

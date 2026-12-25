@@ -22,7 +22,8 @@ export interface LoadedConfig {
 export class SiteSettingsService {
 	constructor(private readonly api: GitHubApi) {}
 
-	async load(repo: RepoSettings): Promise<LoadedConfig> {
+	/** The Glint version takes three more requests, so only screens that need it ask for it. */
+	async load(repo: RepoSettings, withVersion = false): Promise<LoadedConfig> {
 		const remote = await fetchRemoteContent(
 			this.api,
 			repo.owner,
@@ -45,7 +46,7 @@ export class SiteSettingsService {
 		if (!values) {
 			throw new Error(`${CONFIG_PATH} is not valid YAML. Fix it in the repository, then reload.`);
 		}
-		const version = await this.readVersion(repo, remote);
+		const version = withVersion ? await this.readVersion(repo, remote) : null;
 		return { ...values, exists: true, version, features: readConfigFeatures(remote.config.text, version) };
 	}
 

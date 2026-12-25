@@ -64,13 +64,14 @@ export class HashCache {
 		return results;
 	}
 
-	async set(path: string, mtime: number, size: number, sha: string): Promise<void> {
-		this.remember(this.key(path), { mtime, size, sha });
+	async setMany(entries: readonly { path: string; mtime: number; size: number; sha: string }[]): Promise<void> {
+		if (entries.length === 0) return;
+		for (const { path, mtime, size, sha } of entries) this.remember(this.key(path), { mtime, size, sha });
 		const db = await this.open();
 		if (!db) return;
 		try {
-			const transaction = db.transaction(STORE, "readwrite");
-			transaction.objectStore(STORE).put({ mtime, size, sha }, this.key(path));
+			const store = db.transaction(STORE, "readwrite").objectStore(STORE);
+			for (const { path, mtime, size, sha } of entries) store.put({ mtime, size, sha }, this.key(path));
 		} catch {
 			// Keep the in-memory entry if IndexedDB is unavailable.
 		}

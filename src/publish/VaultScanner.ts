@@ -18,6 +18,9 @@ export interface ScanProgress {
 	path: string;
 }
 
+/** Hashes saved together. A cancelled first scan repeats at most this many files. */
+const HASH_BATCH = 200;
+
 export class VaultScanner {
 	constructor(
 		private readonly app: App,
@@ -45,14 +48,16 @@ export class VaultScanner {
 				size: file.stat.size,
 			})),
 		);
+		const hashed: { path: string; mtime: number; size: number; sha: string }[] = [];
 		for (let index = 0; index < candidates.length; index += 1) {
 			const file = candidates[index];
 			if (!file) continue;
-			onProgress?.({ done, total: candidates.length, path: file.path });
 			let sha = cached[index];
 			if (!sha) {
+				const { mtime, size } = file.stat;
 				sha = await gitBlobSha(await this.readBytes(file));
-				await this.cache.set(file.path, file.stat.mtime, file.stat.size, sha);
+				hashed.push({ path: file.path, mtime, size, sha });
+				if (hashed.length >= HASH_BATCH) await this.cache.setMany(hashed.splice(0));
 			}
 			const frontmatter = this.frontmatter(file);
 			files.push({
@@ -66,6 +71,7 @@ export class VaultScanner {
 			done += 1;
 			onProgress?.({ done, total: candidates.length, path: file.path });
 		}
+		await this.cache.setMany(hashed);
 		for (const asset of await scanAssets(vault)) {
 			files.push({ ...asset, resolved: resolveSelection(asset.path, undefined, this.filters) });
 		}

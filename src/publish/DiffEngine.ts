@@ -165,18 +165,20 @@ export function selectionSummary(budget: DiffBudget, selected: ReadonlySet<strin
 }
 
 export function hasPath(budget: DiffBudget, path: string): boolean {
-	return (
-		budget.changed.some((item) => item.path === path) ||
-		budget.new.some((item) => item.path === path) ||
-		budget.deleted.some((item) => item.path === path) ||
-		budget.unchanged.some((item) => item.path === path)
-	);
+	return findItem(budget, path) !== undefined;
 }
 
+/** Built once per budget. A budget does not change after it is classified. */
+const indexes = new WeakMap<DiffBudget, Map<string, DiffItem>>();
+
 export function findItem(budget: DiffBudget, path: string): DiffItem | undefined {
-	for (const items of Object.values(budget) as DiffItem[][]) {
-		const match = items.find((item) => item.path === path);
-		if (match) return match;
+	let index = indexes.get(budget);
+	if (!index) {
+		index = new Map();
+		for (const [, items] of sectionEntries(budget)) {
+			for (const item of items) if (!index.has(item.path)) index.set(item.path, item);
+		}
+		indexes.set(budget, index);
 	}
-	return undefined;
+	return index.get(path);
 }

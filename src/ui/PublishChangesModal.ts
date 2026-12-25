@@ -5,7 +5,7 @@ import { homepageChanges, pendingHomepageUploads } from "../publish/HomepageChan
 import { isRemovalBucket } from "../publish/PublishPlan";
 import { PublishScreen } from "./PublishView";
 import { homeStatus } from "./StartHere";
-import { App, ConfirmationModal, Menu, Notice, TFile, setIcon, setTooltip } from "obsidian";
+import { App, ConfirmationModal, Menu, Notice, TFile, debounce, setIcon, setTooltip } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { DEFAULT_COMMIT_MESSAGE, WORKFLOW_PATH } from "../constants";
 import { gitBlobSha } from "../publish/BlobHash";
@@ -199,7 +199,9 @@ export class PublishChangesModal extends PublishScreen {
 			this.render();
 			const scan = await this.plugin.scanner.scan(new Set(this.remote.files.keys()), ({ done, total }) => {
 				if (this.destroyed) return;
-				this.loadRatio = total === 0 ? 1 : done / total;
+				const ratio = total === 0 ? 1 : done / total;
+				if (Math.round(ratio * 100) === Math.round(this.loadRatio * 100)) return;
+				this.loadRatio = ratio;
 				this.renderLoadingText();
 			});
 			const budget = classifyFiles({
@@ -487,11 +489,13 @@ export class PublishChangesModal extends PublishScreen {
 			attr: { type: "search", placeholder: "Search files…", "aria-label": "Search files" },
 		});
 		search.value = this.tree.search;
+		const showMatches = debounce(() => {
+			const body = el.querySelector<HTMLElement>(".glint-publish-body");
+			if (body && !this.destroyed) this.renderSectionList(body);
+		}, 100, true);
 		search.addEventListener("input", () => {
 			this.tree.setSearch(search.value);
-			const body = el.querySelector<HTMLElement>(".glint-publish-body");
-			if (body) this.renderSectionList(body);
-			else this.render();
+			showMatches();
 		});
 		const linked = () => void this.updateLinkedSelection(() => this.addLinkedFiles());
 		if (this.view) {
