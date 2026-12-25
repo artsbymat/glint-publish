@@ -1018,15 +1018,7 @@
 }
 
 .glint-status-bar {
-	display: inline-flex;
-	align-items: center;
 	gap: var(--size-2-2, 4px);
-	cursor: pointer;
-	color: var(--text-muted);
-}
-
-.glint-status-bar.is-ready {
-	color: var(--text-normal);
 }
 
 .glint-status-bar.is-busy {
@@ -1039,10 +1031,6 @@
 
 .glint-status-bar.is-error {
 	color: var(--text-error);
-}
-
-.glint-status-icon {
-	display: inline-flex;
 }
 
 .glint-status-icon .svg-icon {

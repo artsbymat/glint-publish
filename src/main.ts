@@ -428,7 +428,7 @@ export default class GlintPublishPlugin extends Plugin {
 		if (!this.isLoggedIn) {
 			this.statusBar.set(
 				"muted",
-				"github",
+				"cloud-upload",
 				"Glint: Sign in",
 				"Click to connect GitHub and set up your Glint site.",
 			);
@@ -437,7 +437,7 @@ export default class GlintPublishPlugin extends Plugin {
 		if (!this.isSiteConfigured) {
 			this.statusBar.set(
 				"muted",
-				"settings",
+				"cloud-upload",
 				"Glint: Set up site",
 				"Click to choose the repository that hosts your Glint site.",
 			);
@@ -445,9 +445,9 @@ export default class GlintPublishPlugin extends Plugin {
 		}
 		this.statusBar.set(
 			"ready",
-			"globe",
-			"Glint: Publish",
-			"Click to review what will be published.",
+			"cloud-upload",
+			"Glint",
+			"Publish changes. Click to review what will be published.",
 		);
 	}
 

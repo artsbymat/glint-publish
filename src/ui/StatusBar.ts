@@ -12,7 +12,7 @@ export class StatusBarView {
 		private readonly el: HTMLElement,
 		onActivate: () => void,
 	) {
-		el.addClass("glint-status-bar");
+		el.addClass("glint-status-bar", "mod-clickable");
 		el.setAttribute("role", "button");
 		el.tabIndex = 0;
 		el.addEventListener("click", onActivate);
@@ -22,9 +22,9 @@ export class StatusBarView {
 				onActivate();
 			}
 		});
-		this.iconEl = el.createSpan({ cls: "glint-status-icon" });
+		this.iconEl = el.createSpan({ cls: "status-bar-item-icon" });
 		this.labelEl = el.createSpan({ cls: "glint-status-label" });
-		this.set("muted", "globe", "Glint Publish", "Publish notes to your Glint site");
+		this.set("muted", "cloud-upload", "Glint", "Publish notes to your Glint site");
 	}
 
 	set(kind: StatusKind, icon: string, label: string, tooltip: string): void {
@@ -48,6 +48,6 @@ export class StatusBarView {
 		setTooltip(this.el, tooltip);
 	}
 
-	private lastIcon = "globe";
+	private lastIcon = "";
 	private lastLabel = "";
 }
