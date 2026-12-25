@@ -316,6 +316,7 @@ export class PreviewModal extends PublishScreen {
 }
 
 export function fileIcon(item: DiffItem): string {
+	if (/\.(css|js)$/i.test(item.path)) return "file-code";
 	if (item.kind === "attachment") return "paperclip";
 	if (item.path.endsWith(".canvas")) return "layout-dashboard";
 	if (item.path.endsWith(".base")) return "table";

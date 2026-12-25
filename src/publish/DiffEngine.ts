@@ -97,7 +97,6 @@ export function classifyFiles(input: DiffInput): DiffBudget {
 				remoteSha: remoteFile.blobSha,
 				resolved: file.resolved,
 				defaultChecked: !custom && (file.kind === "note" || file.resolved === "included"),
-				...(custom ? { reason: "Replaces " + assets.get(file.path) } : {}),
 			});
 			continue;
 		}

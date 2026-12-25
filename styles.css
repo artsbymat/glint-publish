@@ -93,18 +93,6 @@
 	white-space: nowrap;
 }
 
-.glint-badge-changed {
-	background: color-mix(in srgb, var(--color-yellow) 18%, transparent);
-	color: var(--text-warning);
-	border-color: color-mix(in srgb, var(--color-yellow) 35%, transparent);
-}
-
-.glint-badge-new {
-	background: color-mix(in srgb, var(--color-green) 18%, transparent);
-	color: var(--text-success);
-	border-color: color-mix(in srgb, var(--color-green) 35%, transparent);
-}
-
 .glint-badge-deleted {
 	background: color-mix(in srgb, var(--color-red) 16%, transparent);
 	color: var(--text-error);
@@ -892,12 +880,6 @@
 		line-height: 20px;
 	}
 
-	.glint-file-row > .glint-badge {
-		grid-column: 3;
-		justify-self: start;
-	}
-
-	.glint-file-row > .glint-badge,
 	:where(.glint-file-row) > .glint-row-reason {
 		grid-column: 2;
 	}
@@ -1210,6 +1192,7 @@
 
 /* Keep controls on the first line when a file name wraps. */
 .glint-publish-screen .glint-file-row > .glint-checkbox {
+	grid-column: 4;
 	margin-top: 12px;
 }
 

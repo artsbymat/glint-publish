@@ -27,10 +27,10 @@ import { readConfigValues } from "../site/GlintProject";
 import { fetchRemoteContent, RemoteContent } from "../site/RemoteTree";
 import { baseName, isMarkdownPath } from "../utils/paths";
 import { FilterModal } from "./FilterModal";
-import { PreviewModal } from "./PreviewModal";
+import { fileIcon, PreviewModal } from "./PreviewModal";
 import { PublishReviewModal } from "./PublishReviewModal";
 import { DebugLogModal } from "./DebugLogModal";
-import { createBadge, createButton, createIconButton, checkboxButton, openExternal, progressBar } from "./kit";
+import { createButton, createIconButton, checkboxButton, openExternal, progressBar } from "./kit";
 
 type Phase = "loading" | "review" | "publishing" | "build" | "done" | "error" | "conflict" | "empty";
 
@@ -945,11 +945,10 @@ export class PublishChangesModal extends PublishScreen {
 		}
 
 		const icon = row.createSpan({ cls: "glint-file-icon" });
-		setIcon(icon, item.kind === "attachment" ? "paperclip" : fileIcon(item.path));
+		setIcon(icon, fileIcon(item));
 		const label = row.createDiv({ cls: "glint-file-label" });
 		label.createSpan({ cls: "glint-row-name", text: baseName(item.path) });
 		if (removal && checked) label.createSpan({ cls: "glint-error", text: "Remove from site" });
-		else if (!this.view && handle.spec.custom) createBadge(row, item.bucket, item.bucket);
 		const reason = (this.view ? label : row).createSpan({ cls: "glint-row-reason" });
 		this.updateReason(reason, item);
 		if (!removal) handle.fileEls.set(item.path, { checkbox, reason, item });
@@ -966,19 +965,17 @@ export class PublishChangesModal extends PublishScreen {
 			}
 		};
 		label.onclick = () => this.preview(item);
+		// The menu would only repeat what selecting the name does.
+		if (assets.has(item.path) && !removal) {
+			row.append(checkbox);
+			return;
+		}
 		if (this.view) {
 			createIconButton(row, "ellipsis", "Actions for " + item.path).onclick = event => this.showRowMenu(item, event);
 			if (!removal) row.append(checkbox);
 			return;
 		}
 		const actions = row.createDiv({ cls: "glint-row-actions" });
-		if (item.remoteSha) {
-			const compare = createIconButton(actions, "git-compare", `Compare ${item.path} with live`);
-			compare.addEventListener("click", (event) => {
-				event.stopPropagation();
-				this.preview(item);
-			});
-		}
 		const more = createIconButton(actions, "more-horizontal", `Actions for ${item.path}`);
 		more.addEventListener("click", (event) => {
 			event.stopPropagation();
@@ -992,7 +989,10 @@ export class PublishChangesModal extends PublishScreen {
 			? "Changed since review"
 			: this.selection.isReferenced(item.path)
 				? "Referenced by a selected file"
-				: item.bucket === "unchanged" ? undefined : item.reason;
+				: item.bucket === "unchanged" ? undefined
+				// This section mixes both kinds, so its title does not tell them apart.
+				: assets.has(item.path) && !isRemovalBucket(item.bucket) ? (item.bucket === "new" ? "New" : "Changed")
+				: item.reason;
 		el.setText(reason ?? "");
 		el.toggle(Boolean(reason));
 	}
@@ -1013,7 +1013,8 @@ export class PublishChangesModal extends PublishScreen {
 				}));
 		}
 		if (assets.has(item.path)) {
-			menu.addItem(entry => entry.setTitle("Review customization").setIcon("eye").onClick(() => this.preview(item)));
+			menu.addItem(entry => entry.setTitle(item.remoteSha ? "Compare with live version" : "Preview")
+				.setIcon(item.remoteSha ? "git-compare" : "eye").onClick(() => this.preview(item)));
 			menu.showAtMouseEvent(event);
 			return;
 		}
@@ -1344,10 +1345,4 @@ function extractFileTargets(path: string, text: string): string[] {
 
 function hasFileLinks(path: string): boolean {
 	return isMarkdownPath(path) || path.toLowerCase().endsWith(".canvas");
-}
-
-function fileIcon(path: string): string {
-	if (path.endsWith(".canvas")) return "layout-dashboard";
-	if (path.endsWith(".base")) return "table";
-	return "file-text";
 }
