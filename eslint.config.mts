@@ -6,6 +6,7 @@ export default defineConfig(
 	globalIgnores([
 		"node_modules",
 		"docs",
+		"examples",
 		"main.js",
 		"esbuild.config.mjs",
 		"version-bump.mjs",
