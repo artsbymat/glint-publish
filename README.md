@@ -30,7 +30,7 @@ Glint Publish keeps the repository as the source of truth. Your vault stays loca
    - An existing site is any repository the app can access. If it already has a Glint configuration, its title and address stay the same.
    - Setup uses the vault’s root `index.md` or a single note with `permalink: /index` as the homepage. Otherwise choose a note. Resolve conflicting homepages before continuing.
    - **More options** holds the repository visibility, branch, notes folder and your own domain.
-5. **Create site.** Setup lists the files that will be online and asks you to confirm. It creates the repository if needed and configures Pages to use GitHub Actions. It then commits the Glint configuration, build script, deploy workflow, and the homepage with its directly linked attachments. The dialog follows the first build and shows **Open site** when the site is online. Setup switches existing branch-based Pages sites to GitHub Actions.
+5. **Create site.** Setup lists the files that will be online and asks you to confirm. It creates the repository if needed, with the site address in its **About** section, and configures Pages to use GitHub Actions. It then commits the Glint configuration, build script, deploy workflow, and the homepage with its directly linked attachments. The dialog follows the first build and shows **Open site** when the site is online. Setup switches existing branch-based Pages sites to GitHub Actions.
 
 If Pages cannot be configured automatically, enable it manually in **Repository settings → Pages** and choose **GitHub Actions** as the source.
 

@@ -633,7 +633,7 @@ export class OnboardingModal extends Modal {
 			let repo = this.selectedRepo;
 			if (creating) {
 				if (this.createdRepo?.name.toLowerCase() !== this.repoName.toLowerCase()) {
-					this.createdRepo = await this.plugin.onboarding.createRepository(this.repoName, this.isPrivate);
+					this.createdRepo = await this.plugin.onboarding.createRepository(this.repoName, this.isPrivate, `https://${baseUrl}`);
 				}
 				repo = this.createdRepo;
 				this.branch = repo?.default_branch || "main";

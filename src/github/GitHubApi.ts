@@ -147,13 +147,14 @@ export class GitHubApi {
 		return repos;
 	}
 
-	async createRepo(name: string, isPrivate: boolean, description?: string): Promise<GitHubRepo> {
+	async createRepo(name: string, isPrivate: boolean, homepage: string): Promise<GitHubRepo> {
 		return this.client.request<GitHubRepo>("/user/repos", {
 			method: "POST",
 			body: {
 				name,
 				private: isPrivate,
-				description: description ?? "Glint site published from Obsidian",
+				description: "Glint site published from Obsidian",
+				homepage,
 				auto_init: false,
 			},
 		});

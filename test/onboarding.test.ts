@@ -126,7 +126,7 @@ describe("repository creation", () => {
 		const request = vi.fn().mockResolvedValue(repo());
 		const api = new GitHubApi({ request } as unknown as GitHubClient);
 
-		await expect(service(api).createRepository("notes", false)).resolves.toEqual(repo());
+		await expect(service(api).createRepository("notes", false, "https://owner.github.io/notes")).resolves.toEqual(repo());
 		expect(request).toHaveBeenCalledExactlyOnceWith("/user/repos", {
 			method: "POST",
 			body: expect.objectContaining({ auto_init: false }),
@@ -136,9 +136,10 @@ describe("repository creation", () => {
 	it("leaves Pages configuration until setup", async () => {
 		const api = apiStub({ createRepo: vi.fn().mockResolvedValue(repo()) });
 
-		await expect(service(api).createRepository("notes", false)).resolves.toEqual(repo());
+		await expect(service(api).createRepository("notes", false, "https://owner.github.io/notes")).resolves.toEqual(repo());
 		expect(api.getPages).not.toHaveBeenCalled();
 		expect(api.listWorkflowRuns).not.toHaveBeenCalled();
+		expect(api.createRepo).toHaveBeenCalledWith("notes", false, "https://owner.github.io/notes");
 	});
 
 	it("adopts the repository a previous wizard run already created", async () => {
@@ -147,7 +148,7 @@ describe("repository creation", () => {
 			getRepo: vi.fn().mockResolvedValue(repo()),
 		});
 
-		const created = await service(api).createRepository("notes", false);
+		const created = await service(api).createRepository("notes", false, "https://owner.github.io/notes");
 
 		expect(created).toEqual(repo());
 		expect(api.enablePages).not.toHaveBeenCalled();
@@ -159,7 +160,7 @@ describe("repository creation", () => {
 			getRepo: vi.fn().mockRejectedValue(new GitHubError(404, "Not Found")),
 		});
 
-		await expect(service(api).createRepository("notes", false)).rejects.toThrow("invalid name");
+		await expect(service(api).createRepository("notes", false, "https://owner.github.io/notes")).rejects.toThrow("invalid name");
 	});
 });
 

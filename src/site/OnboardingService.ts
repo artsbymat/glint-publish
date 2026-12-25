@@ -74,9 +74,9 @@ export class OnboardingService {
 		return [...repos.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
 	}
 
-	async createRepository(name: string, isPrivate: boolean): Promise<GitHubRepo> {
+	async createRepository(name: string, isPrivate: boolean, siteUrl: string): Promise<GitHubRepo> {
 		try {
-			return await this.api.createRepo(name, isPrivate);
+			return await this.api.createRepo(name, isPrivate, siteUrl);
 		} catch (error) {
 			if (errorStatus(error) !== 422) throw error;
 			const existing = await this.findOwnRepo(name);
