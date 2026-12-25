@@ -11,8 +11,8 @@ export function homeStatus(plugin: GlintPublishPlugin) {
 		file.path === ROOT || app.metadataCache.getFileCache(file)?.frontmatter?.permalink === HOME,
 	).map(file => file.path);
 	const path = paths[0];
-	const warning = paths.length > 1 ? "Conflicting homepages. Resolve these files first: " + paths.join(", ")
-		: !path ? "Homepage missing. Choose a Start here note in settings."
+	const warning = paths.length > 1 ? "More than one homepage found. Keep only one: " + paths.join(", ")
+		: !path ? "Homepage missing. Choose one in Settings."
 		: "";
 	return { path, warning, conflict: paths.length > 1, root: paths.includes(ROOT) };
 }
@@ -32,9 +32,9 @@ export function chooseHome(plugin: GlintPublishPlugin, excluded: string[], pick:
 	picker.open();
 }
 
-export function confirmHome(app: App, message: string): Promise<boolean> {
+export function confirmHome(app: App, message: string, title = "Confirm homepage changes"): Promise<boolean> {
 	return new Promise(resolve => {
-		const modal = new ConfirmationModal(app).setTitle("Confirm homepage changes").setContent(message);
+		const modal = new ConfirmationModal(app).setTitle(title).setContent(message);
 		modal.addButton(button => button.setButtonText("Confirm").setCta().onClick(() => resolve(true)));
 		modal.addCancelButton();
 		const close = modal.onClose.bind(modal);
@@ -46,7 +46,7 @@ export function confirmHome(app: App, message: string): Promise<boolean> {
 export async function prepareHome(plugin: GlintPublishPlugin, path: string, excluded: string[]) {
 	const { vault } = plugin.app;
 	const file = vault.getFileByPath(path);
-	if (!file || file.extension !== "md") throw new Error("Choose a Markdown note for Start here.");
+	if (!file || file.extension !== "md") throw new Error("Choose a note for the homepage.");
 	const before = await vault.read(file);
 	const note = inspectNote(before);
 	if (resolveSelection(path, note.fields, { included: [], excluded }) === "excluded") {
@@ -79,11 +79,11 @@ export async function initialHome(plugin: GlintPublishPlugin, path: string, excl
 			resolveSelection(target, undefined, { included: [], excluded }) === "excluded") continue;
 		attachments.push({ repoPath: folder + "/" + target, bytes: new Uint8Array(await vault.readBinary(file)) });
 	}
-	const changes = [`Publish ${path} and ${attachments.length} linked attachments to GitHub.`];
-	if (home.text !== home.before) changes.push(`Set permalink to /index in ${path}` +
-		(home.current ? ` (replacing ${String(home.current)})` : "") + ".");
-	if (attachments.length) changes.push(...attachments.map(item => item.repoPath));
-	if (!await confirmHome(plugin.app, changes.join("\n"))) throw new Error("Setup cancelled.");
+	const changes = [attachments.length ? "These files will be online:" : `${path} will be online.`];
+	if (attachments.length) changes.push(path, ...attachments.map(item => item.repoPath.slice(folder.length + 1)));
+	if (home.text !== home.before) changes.push(`The note gets permalink: /index, so it opens first.` +
+		(home.current ? ` This replaces ${String(home.current)}.` : ""));
+	if (!await confirmHome(plugin.app, changes.join("\n"), "Create your site?")) return null;
 	return { ...home, attachments };
 }
 

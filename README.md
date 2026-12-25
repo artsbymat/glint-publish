@@ -24,11 +24,13 @@ Glint Publish keeps the repository as the source of truth. Your vault stays loca
 
 1. Install and enable **Glint Publish** in Obsidian.
 2. Run **Publish changes** from the ribbon, command palette, or status bar.
-3. Sign in with GitHub, then select and copy the device code and approve the app at `github.com/login/device`.
-4. Install the app on the account that will own the site repository. Choose **All repositories** so repositories created later are included; with **Only select repositories**, add the new repository to the installation after creating it.
-5. Choose **Create new repository** or **Use existing repository**. For a new repository, the default is **Root site**, which creates `<owner>.github.io` and serves `https://<owner>.github.io`; choose **Subpath site** to create any other name, which serves `https://<owner>.github.io/<repo>`. GitHub allows only one root Pages site per account.
-6. Review the site title (default `Glint`), base URL, branch, and content folder. Setup uses the vault’s root `index.md` or a single note with `permalink: /index`. Otherwise use **Start here** to search for a Markdown note. Resolve conflicting homepages before continuing.
-7. Finish setup. The plugin creates an empty repository and initializes its default branch with the Glint `.gitignore`. It configures Pages to use GitHub Actions before committing the Glint configuration, build script, deploy workflow, and the homepage with its directly linked attachments. The **Set up Glint project** commit triggers the first Glint deploy. Setup switches existing branch-based Pages sites to GitHub Actions.
+3. **Connect GitHub.** Choose **Copy code and open GitHub**, enter the code, and approve the app. Then choose **Continue on GitHub** and install the app on the account that will own the site. Choose **All repositories** so repositories created later are included; with **Only select repositories**, add the new repository to the installation after creating it.
+4. **Your site.** Choose **New site** or **Existing site**.
+   - A new site uses `<owner>.github.io` or `<owner>.github.io/<name>`. GitHub allows only one site without a name per account, so that address is unavailable when its repository already exists.
+   - An existing site is any repository the app can access. If it already has a Glint configuration, its title and address stay the same.
+   - Setup uses the vault’s root `index.md` or a single note with `permalink: /index` as the homepage. Otherwise choose a note. Resolve conflicting homepages before continuing.
+   - **More options** holds the repository visibility, branch, notes folder and your own domain.
+5. **Create site.** Setup lists the files that will be online and asks you to confirm. It creates the repository if needed and configures Pages to use GitHub Actions. It then commits the Glint configuration, build script, deploy workflow, and the homepage with its directly linked attachments. The dialog follows the first build and shows **Open site** when the site is online. Setup switches existing branch-based Pages sites to GitHub Actions.
 
 If Pages cannot be configured automatically, enable it manually in **Repository settings → Pages** and choose **GitHub Actions** as the source.
 

@@ -136,10 +136,10 @@ export class OnboardingService {
 		const { path, text, attachments } = request.homepage;
 		if (existingConfig?.explicitPublish && !request.disableExplicitPublish) {
 			if (inspectNote(text).fields.publish !== true) {
-				throw new Error("Add publish: true to the homepage or turn off explicit-publish.");
+				throw new Error("Your homepage is hidden on this site. Turn on “Show every note I publish”, or add publish: true to it.");
 			}
 			warnings.push(
-				"explicit-publish is enabled. Glint will hide notes without publish: true until it is turned off.",
+				"This site shows only notes marked publish: true.",
 			);
 		}
 
@@ -206,7 +206,7 @@ export class OnboardingService {
 			upserts.push(file);
 		}
 		if (replacements.length && !await request.confirmReplacement(replacements.join("\n"))) {
-			throw new Error("Setup cancelled. Repository content was preserved.");
+			throw new Error("Setup cancelled. Nothing on GitHub was replaced.");
 		}
 
 		const pages = earlyPages?.enabled ? earlyPages : await this.ensurePages(owner, name);
