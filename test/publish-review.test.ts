@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { App } from "obsidian";
 import type GlintPublishPlugin from "../src/main";
 import { classifyFiles } from "../src/publish/DiffEngine";
+import { PreviewModal } from "../src/ui/PreviewModal";
 import { PublishReviewModal } from "../src/ui/PublishReviewModal";
 import type { PublishView } from "../src/ui/PublishView";
 
@@ -51,9 +52,11 @@ const image = classifyFiles({
 }).unchanged;
 
 function mount(publish?: () => Promise<void>, items = image, content = "YWJj") {
-	const plugin = { api: { getBlob: async () => ({ content }) }, publishUrlFor: () => null };
+	const plugin = { api: { getBlob: async () => ({ content }) }, publishUrlFor: () => null, getSiteUrl: () => "https://owner.github.io" };
 	const app = { vault: { getFileByPath: () => null, getAbstractFileByPath: () => null } };
-	const screen = new PublishReviewModal(app as unknown as App, plugin as unknown as GlintPublishPlugin, repo, items, publish);
+	const screen = publish
+		? new PublishReviewModal(app as unknown as App, plugin as unknown as GlintPublishPlugin, repo, items, publish)
+		: new PreviewModal(app as unknown as App, plugin as unknown as GlintPublishPlugin, repo, items);
 	const parent = new TestElement();
 	screen.mount({} as PublishView, parent as unknown as HTMLElement);
 	return { screen, parent };
@@ -64,9 +67,10 @@ afterEach(() => vi.unstubAllGlobals());
 it("shows the destination and removal action on mobile before confirmation", () => {
 	const publish = vi.fn();
 	const { parent, screen } = mount(publish);
-	expect(parent.content).toContain("owner/site · main · notes/");
+	expect(parent.content).toContain("owner.github.io");
+	expect(parent.content).not.toContain("owner/site");
 	expect(parent.content).toContain("Remove 1 file from site");
-	expect(parent.content).toContain("Local files stay in your vault");
+	expect(parent.content).toContain("Stays in your vault");
 	expect(publish).not.toHaveBeenCalled();
 	screen.onClose();
 });
@@ -112,4 +116,20 @@ it("opens a changed file on its changes and offers the live version", async () =
 	expect(parent.content).toContain("local line");
 	expect(parent.content).toContain("Use live version");
 	screen.onClose();
+});
+
+it("lists homepage changes and removals before uploads", () => {
+	const budget = classifyFiles({
+		local: ["a-new.md", "home.md"].map(path => ({ path, kind: "note" as const, resolved: "candidate" as const, size: 1, blobSha: "local" })),
+		remote: [{ path: "home.md", blobSha: "old" }, { path: "z-gone.md", blobSha: "old" }],
+	});
+	const items = [...budget.new, ...budget.changed, ...budget.deleted];
+	const screen = new PublishReviewModal({} as App, { getSiteUrl: () => null } as unknown as GlintPublishPlugin, repo, items, vi.fn(), new Set(["home.md"]));
+	const parent = new TestElement();
+	screen.mount({} as PublishView, parent as unknown as HTMLElement);
+	expect(parent.content).toContain("owner/site · main · notes/");
+	const order = ["Homepage", "home.md", "Remove", "z-gone.md", "New", "a-new.md", "Publish 2 · Remove 1"];
+	const positions = order.map(text => parent.content.indexOf(text));
+	expect(positions).not.toContain(-1);
+	expect(positions).toEqual([...positions].sort((a, b) => a - b));
 });

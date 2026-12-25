@@ -47,7 +47,7 @@ Open **Publish changes** to compare the repository branch with your vault.
 
 Saving filters retains eligible manual selections for the same destination. A file that becomes excluded will never be selected for removal automatically.
 
-**Review and publish** shows the repository, branch, content folder and each planned update or removal. The confirmation button shows how many files will be published or removed. The plugin validates the bytes it uploads against the reviewed files and pushes one commit. If the selected local content or the remote branch changes, the plugin reloads the comparison and asks you to confirm again.
+**Review and publish** shows the site address and each planned update or removal. The repository, branch and content folder are in **Settings → Glint Publish**. Select a file to preview it, then use **Previous** and **Next** to check the rest. The confirmation button shows how many files will be published or removed. The plugin validates the bytes it uploads against the reviewed files and pushes one commit. If the selected local content or the remote branch changes, the plugin reloads the comparison and asks you to confirm again.
 
 The dialog shows the commit SHA and the separate GitHub Actions deploy status. If the deploy fails, open the workflow run to diagnose or rerun it. You can close the dialog while the status bar follows the deploy.
 

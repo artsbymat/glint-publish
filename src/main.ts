@@ -38,7 +38,7 @@ import {
 	siteUrlFromRepo,
 } from "./utils/paths";
 import { gitBlobSha } from "./publish/BlobHash";
-import { PublishReviewModal } from "./ui/PublishReviewModal";
+import { PreviewModal } from "./ui/PreviewModal";
 import { FilterModal } from "./ui/FilterModal";
 import { OnboardingModal } from "./ui/OnboardingModal";
 import { PublishChangesModal } from "./ui/PublishChangesModal";
@@ -531,7 +531,7 @@ export default class GlintPublishPlugin extends Plugin {
 				return;
 			}
 			const blobSha = await gitBlobSha(new Uint8Array(await this.app.vault.readBinary(file)));
-			new PublishReviewModal(this.app, this, { ...repo }, [{
+			new PreviewModal(this.app, this, { ...repo }, [{
 				path: file.path,
 				bucket: blobSha === live.blobSha ? "unchanged" : "changed",
 				kind: isNotePath(file.path) ? "note" : "attachment",

@@ -27,6 +27,7 @@ import { readConfigValues } from "../site/GlintProject";
 import { fetchRemoteContent, RemoteContent } from "../site/RemoteTree";
 import { baseName, isMarkdownPath } from "../utils/paths";
 import { FilterModal } from "./FilterModal";
+import { PreviewModal } from "./PreviewModal";
 import { PublishReviewModal } from "./PublishReviewModal";
 import { createBadge, createButton, createIconButton, checkboxButton, progressBar } from "./kit";
 
@@ -996,7 +997,7 @@ export class PublishChangesModal extends PublishScreen {
 
 	private preview(item: DiffItem): void {
 		if (!this.reviewedRepo) return;
-		new PublishReviewModal(this.app, this.plugin, this.reviewedRepo, [item], undefined, undefined, () => this.close()).open(this.view);
+		new PreviewModal(this.app, this.plugin, this.reviewedRepo, [item], { onOpenFile: () => this.close() }).open(this.view);
 	}
 
 	private showRowMenu(item: DiffItem, event: MouseEvent): void {

@@ -91,7 +91,7 @@ describe("confirmation", () => {
 		expect(publishPlan(budget.new).action).toBe("Publish 1 file");
 		expect(publishPlan(removals).action).toBe("Remove 2 files from site");
 		expect(publishPlan([...budget.changed, ...removals])).toMatchObject({
-			action: "Publish 1 · Remove 2", summary: "1 upload · 2 removals", completed: "1 uploaded · 2 removed",
+			action: "Publish 1 · Remove 2", completed: "1 uploaded · 2 removed",
 		});
 	});
 });

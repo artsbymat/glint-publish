@@ -10,7 +10,6 @@ export function publishPlan(items: readonly DiffItem[]) {
 	const count = (n: number, name: string) => n + " " + name + (n === 1 ? "" : "s");
 	return {
 		removals,
-		summary: [uploads && count(uploads, "upload"), removals && count(removals, "removal")].filter(Boolean).join(" · "),
 		action: !removals ? "Publish " + count(uploads, "file")
 			: !uploads ? "Remove " + count(removals, "file") + " from site"
 			: "Publish " + uploads + " · Remove " + removals,
