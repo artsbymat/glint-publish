@@ -252,6 +252,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 						? `Installed on ${result.installation.account?.login ?? "your account"}`
 						: "Not installed yet. Run setup to install the app.";
 				} catch (error) {
+					this.plugin.log.error("app check failed", error);
 					this.installStatus = error instanceof Error ? error.message : String(error);
 				}
 				this.update();
@@ -301,12 +302,14 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 					this.plugin.buildWatcher.watch(repo.owner, repo.name, sha, WORKFLOW_PATH);
 					new Notice(`Glint upgrade committed (${sha.slice(0, 7)}).`);
 				} catch (error) {
+					this.plugin.log.error("settings failed", error);
 					new Notice(error instanceof Error ? error.message : String(error));
 				}
 			}));
 			modal.addCancelButton("Cancel");
 			modal.open();
 		} catch (error) {
+			this.plugin.log.error("settings failed", error);
 			new Notice(error instanceof Error ? error.message : String(error));
 		}
 	}
@@ -359,6 +362,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			new Notice("Site settings committed.");
 			this.update();
 		} catch (error) {
+			this.plugin.log.error("settings failed", error);
 			new Notice(error instanceof Error ? error.message : String(error));
 		}
 	}
@@ -381,6 +385,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			await this.plugin.saveSettings();
 			this.update();
 		} catch (error) {
+			this.plugin.log.error("settings failed", error);
 			new Notice(error instanceof Error ? error.message : String(error));
 		}
 	}

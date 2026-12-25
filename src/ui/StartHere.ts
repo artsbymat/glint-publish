@@ -115,6 +115,7 @@ export async function changeHome(plugin: GlintPublishPlugin, path: string, refre
 		await plugin.saveSettings();
 		refresh();
 	} catch (error) {
+		plugin.log.error("homepage change failed", error);
 		new Notice(error instanceof Error ? error.message : String(error));
 	}
 }

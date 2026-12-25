@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPhaseLabel, mapRun } from "../src/publish/BuildStatus";
+import { buildPhaseLabel, failedBuildStep, mapRun } from "../src/publish/BuildStatus";
 import { GitHubWorkflowRun } from "../src/github/GitHubApi";
 
 function run(overrides: Partial<GitHubWorkflowRun>): GitHubWorkflowRun {
@@ -29,6 +29,20 @@ describe("workflow run mapping", () => {
 		const state = mapRun(run({ status: "in_progress", run_number: 12 }));
 		expect(state.run?.run_number).toBe(12);
 		expect(buildPhaseLabel(state)).toBe("In progress");
-		expect(buildPhaseLabel({ phase: "waiting" })).toBe("Waiting for run");
+		expect(buildPhaseLabel({ phase: "waiting" })).toBe("Waiting");
+	});
+});
+
+describe("failed build step", () => {
+	const jobs = (name: string) => [{ conclusion: "failure", steps: [{ name: "Set up job", conclusion: "success" }, { name, conclusion: "failure" }] }];
+
+	it("names Glint workflow steps without their arguments", () => {
+		expect(failedBuildStep(jobs("Run bash scripts/build-site.sh -d 'Private notes'"))).toBe("Glint build");
+		expect(failedBuildStep(jobs("Run actions/deploy-pages@v5"))).toBe("Pages deploy");
+	});
+
+	it("hides custom step names", () => {
+		expect(failedBuildStep(jobs("Upload to jane.example"))).toBe("a custom step");
+		expect(failedBuildStep([])).toBe("an unknown step");
 	});
 });

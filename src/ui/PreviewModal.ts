@@ -105,6 +105,7 @@ export class PreviewModal extends PublishScreen {
 			}
 			entry.state = "ready";
 		} catch (error) {
+			this.plugin.log.error("preview failed", error);
 			entry.state = "error";
 			entry.error = error instanceof Error ? error.message : String(error);
 		}

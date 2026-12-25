@@ -15,7 +15,10 @@ export interface GitHubRequestOptions {
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 
 export class GitHubClient {
-	constructor(private readonly tokenProvider: TokenProvider) {}
+	constructor(
+		private readonly tokenProvider: TokenProvider,
+		private readonly onFailure?: (method: NonNullable<GitHubRequestOptions["method"]>, path: string, status: number) => void,
+	) {}
 
 	async request<T = unknown>(path: string, options: GitHubRequestOptions = {}): Promise<T> {
 		const token = await this.tokenProvider();
@@ -55,8 +58,8 @@ export class GitHubClient {
 
 		let lastError: unknown;
 		for (let attempt = 0; attempt < 3; attempt += 1) {
+			const method = options.method ?? "GET";
 			try {
-				const method = options.method ?? "GET";
 				if (method === "GET") {
 					headers["Cache-Control"] = "no-cache";
 					headers.Pragma = "no-cache";
@@ -73,6 +76,7 @@ export class GitHubClient {
 					if (options.raw) return response.text as T;
 					return (response.text ? JSON.parse(response.text) : undefined) as T;
 				}
+				this.onFailure?.(method, path, response.status);
 				const payload = parseErrorPayload(response.text);
 				if (response.status === 403 && isPrimaryLimitExceeded(response.headers)) {
 					throw new GitHubError(
@@ -104,6 +108,7 @@ export class GitHubClient {
 				throw error;
 			} catch (error) {
 				if (error instanceof GitHubError) throw error;
+				this.onFailure?.(method, path, 0);
 				lastError = error;
 				if (attempt < 2) {
 					await wait(500 * 2 ** attempt);

@@ -2,7 +2,10 @@ import { StoredTokens } from "./SecretTokens";
 import { DeviceFlowError, refreshAccessToken } from "./DeviceFlowAuth";
 
 export class AuthService {
-	constructor(private readonly tokenStore: { load(): StoredTokens | null; save(tokens: StoredTokens): void; clear(): void }) {}
+	constructor(
+		private readonly tokenStore: { load(): StoredTokens | null; save(tokens: StoredTokens): void; clear(): void },
+		private readonly onExpired?: (error: DeviceFlowError) => void,
+	) {}
 
 	get tokens(): StoredTokens | null {
 		return this.tokenStore.load();
@@ -25,6 +28,7 @@ export class AuthService {
 			return refreshed.accessToken;
 		} catch (error) {
 			if (error instanceof DeviceFlowError) {
+				this.onExpired?.(error);
 				this.tokenStore.clear();
 				return null;
 			}

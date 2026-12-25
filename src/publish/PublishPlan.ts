@@ -13,6 +13,5 @@ export function publishPlan(items: readonly DiffItem[]) {
 		action: !removals ? "Publish " + count(uploads, "file")
 			: !uploads ? "Remove " + count(removals, "file") + " from site"
 			: "Publish " + uploads + " · Remove " + removals,
-		completed: [uploads && uploads + " uploaded", removals && removals + " removed"].filter(Boolean).join(" · "),
 	};
 }

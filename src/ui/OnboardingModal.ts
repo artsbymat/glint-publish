@@ -112,6 +112,7 @@ export class OnboardingModal extends Modal {
 			await this.plugin.saveSettings();
 			this.render();
 		} catch (error) {
+			this.plugin.log.error("account check failed", error);
 			this.authError = error instanceof Error ? error.message : String(error);
 			this.render();
 		}
@@ -228,6 +229,7 @@ export class OnboardingModal extends Modal {
 		this.error = "";
 		this.authError = "";
 		this.authState = "polling";
+		this.plugin.log.add("sign-in started");
 		this.pollAbort?.abort();
 		this.pollAbort = new AbortController();
 		try {
@@ -240,6 +242,7 @@ export class OnboardingModal extends Modal {
 				this.pollAbort.signal,
 			);
 			this.plugin.auth.saveTokens(tokens);
+			this.plugin.log.add("sign-in completed");
 			this.plugin.authStateChanged();
 			await this.loadUser();
 			this.device = null;
@@ -247,6 +250,7 @@ export class OnboardingModal extends Modal {
 			this.render();
 		} catch (error) {
 			if (error instanceof DeviceFlowError && error.code === "aborted") return;
+			this.plugin.log.error("sign-in failed", error);
 			this.authState = "error";
 			this.authError = error instanceof Error ? error.message : String(error);
 			this.render();
@@ -311,6 +315,7 @@ export class OnboardingModal extends Modal {
 				if (attempt < attempts - 1) await delay(1200);
 			}
 		} catch (error) {
+			this.plugin.log.error("app check failed", error);
 			this.installationError = error instanceof Error ? error.message : String(error);
 		} finally {
 			this.checkingInstallation = false;
@@ -513,6 +518,7 @@ export class OnboardingModal extends Modal {
 			this.repos = await this.plugin.onboarding.listAllRepos();
 			if (!this.selectedRepo && this.repos[0]) this.selectRepo(this.repos[0]);
 		} catch (error) {
+			this.plugin.log.error("repository list failed", error);
 			this.error = error instanceof Error ? error.message : String(error);
 		} finally {
 			this.reposLoading = false;
@@ -636,6 +642,7 @@ export class OnboardingModal extends Modal {
 			}
 			this.render();
 		} catch (error) {
+			this.plugin.log.error("settings failed", error);
 			this.config = null;
 			this.error = error instanceof Error ? error.message : String(error);
 			this.render();
@@ -703,6 +710,7 @@ export class OnboardingModal extends Modal {
 			this.render();
 			return;
 		}
+		this.plugin.log.add("setup started", { newRepository: this.mode === "create" });
 		const path = homeStatus(this.plugin).path || this.chosenHome;
 		let homepage: Awaited<ReturnType<typeof initialHome>>;
 		this.busy = true;
@@ -710,6 +718,7 @@ export class OnboardingModal extends Modal {
 			homepage = await initialHome(this.plugin, path, this.excluded, this.contentFolder);
 			if (this.closed) return;
 		} catch (error) {
+			this.plugin.log.error("setup failed", error);
 			this.busy = false;
 			this.error = error instanceof Error ? error.message : String(error);
 			this.step = 3;
@@ -727,6 +736,7 @@ export class OnboardingModal extends Modal {
 				this.createdRepo = repo;
 				this.branch = repo.default_branch || "main";
 			} catch (error) {
+				this.plugin.log.error("setup failed", error);
 				this.error = error instanceof Error ? error.message : String(error);
 				this.busy = false;
 				this.render();
@@ -761,6 +771,9 @@ export class OnboardingModal extends Modal {
 				configDir: this.app.vault.configDir,
 			});
 			this.setupResult = result;
+			this.plugin.log.add("setup saved", {
+				files: result.createdFiles.length, pages: result.pagesEnabled, warnings: result.warnings.length,
+			});
 			this.plugin.settings.homepage = { path, previous: homepage.previous };
 			try {
 				await homepage.save(homepage.before, homepage.text);
@@ -794,6 +807,7 @@ export class OnboardingModal extends Modal {
 			this.plugin.settings.siteCache = { pageTitle: this.pageTitle, baseUrl: this.baseUrl };
 			await this.plugin.saveSettings();
 		} catch (error) {
+			this.plugin.log.error("setup failed", error);
 			this.error = setupErrorMessage(error);
 		} finally {
 			this.busy = false;

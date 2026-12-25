@@ -1,4 +1,4 @@
-import { GitHubApi, GitHubWorkflowRun } from "../github/GitHubApi";
+import { GitHubApi, GitHubJob, GitHubWorkflowRun } from "../github/GitHubApi";
 
 export type BuildPhase = "waiting" | "queued" | "in_progress" | "success" | "failure" | "cancelled";
 
@@ -127,10 +127,29 @@ export function mapRun(run: GitHubWorkflowRun): BuildState {
 	return { phase: "queued", run };
 }
 
+const BUILD_STEPS = [
+	["actions/checkout", "checkout"],
+	["Restore Glint snapshot", "cache restore"],
+	["actions/configure-pages", "Pages configuration"],
+	["scripts/build-site.sh", "Glint build"],
+	["Save Glint snapshot", "cache save"],
+	["actions/upload-pages-artifact", "site upload"],
+	["actions/deploy-pages", "Pages deploy"],
+] as const;
+
+export type BuildStep = (typeof BUILD_STEPS)[number][1] | "a custom step" | "an unknown step";
+
+/** Names the failed step from the Glint workflow. Other step names can be private, so they are not returned. */
+export function failedBuildStep(jobs: readonly GitHubJob[]): BuildStep {
+	const failed = jobs.flatMap(job => job.steps ?? []).find(step => step.conclusion === "failure" || step.conclusion === "timed_out");
+	if (!failed) return "an unknown step";
+	return BUILD_STEPS.find(([text]) => failed.name.includes(text))?.[1] ?? "a custom step";
+}
+
 export function buildPhaseLabel(state: BuildState): string {
 	switch (state.phase) {
 		case "waiting":
-			return "Waiting for run";
+			return "Waiting";
 		case "queued":
 			return "Queued";
 		case "in_progress":

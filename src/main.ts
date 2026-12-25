@@ -11,7 +11,7 @@ import {
 } from "obsidian";
 import { AuthService } from "./auth/AuthService";
 import { SecretTokens } from "./auth/SecretTokens";
-import { BuildWatcher, buildPhaseLabel } from "./publish/BuildStatus";
+import { BuildWatcher, buildPhaseLabel, failedBuildStep } from "./publish/BuildStatus";
 import { DiffItem } from "./publish/DiffEngine";
 import { ReviewCache } from "./publish/ReviewCache";
 import { VaultScanner } from "./publish/VaultScanner";
@@ -38,7 +38,9 @@ import {
 	siteUrlFromRepo,
 } from "./utils/paths";
 import { gitBlobSha } from "./publish/BlobHash";
+import { DebugLogModal } from "./ui/DebugLogModal";
 import { PreviewModal } from "./ui/PreviewModal";
+import { DebugLog } from "./utils/DebugLog";
 import { FilterModal } from "./ui/FilterModal";
 import { OnboardingModal } from "./ui/OnboardingModal";
 import { PublishChangesModal } from "./ui/PublishChangesModal";
@@ -57,6 +59,7 @@ export default class GlintPublishPlugin extends Plugin {
 	private hashCache!: HashCache;
 	private statusBar: StatusBarView | null = null;
 	private lastBuildPhase = "waiting";
+	readonly log = new DebugLog();
 
 	get scanner(): VaultScanner {
 		return new VaultScanner(this.app, this.settings.filters, this.hashCache);
@@ -71,11 +74,20 @@ export default class GlintPublishPlugin extends Plugin {
 	}
 
 	async onload(): Promise<void> {
+		this.log.add("plugin loaded");
+		const logUnexpected = (error: unknown): void => {
+			if (error instanceof Error && error.stack?.includes("plugin:glint-publish:")) this.log.error("unexpected error", error);
+		};
+		this.registerDomEvent(window, "error", (event) => logUnexpected(event.error));
+		this.registerDomEvent(window, "unhandledrejection", (event) => logUnexpected(event.reason));
 		await this.loadSettings();
 
 		this.tokenStore = new SecretTokens(this.app);
-		this.auth = new AuthService(this.tokenStore);
-		this.api = new GitHubApi(new GitHubClient((force) => this.auth.getAccessToken(force)));
+		this.auth = new AuthService(this.tokenStore, (error) => this.log.error("session expired", error));
+		this.api = new GitHubApi(new GitHubClient(
+			(force) => this.auth.getAccessToken(force),
+			(method, path, status) => this.log.request(method, path, status),
+		));
 		this.onboarding = new OnboardingService(this.api);
 		this.siteSettings = new SiteSettingsService(this.api);
 		this.buildWatcher = new BuildWatcher(this.api);
@@ -98,6 +110,8 @@ export default class GlintPublishPlugin extends Plugin {
 			if (state.phase === this.lastBuildPhase) return;
 			const previous = this.lastBuildPhase;
 			this.lastBuildPhase = state.phase;
+			this.log.add(`build ${state.phase}`);
+			if (state.phase === "failure" && state.run) void this.logFailedStep(state.run.id);
 			if (state.phase === "success" && previous !== "success") {
 				new Notice("Glint Publish succeeded. GitHub Pages is deploying the new build.");
 			} else if (state.phase === "failure" || state.phase === "cancelled") {
@@ -127,6 +141,15 @@ export default class GlintPublishPlugin extends Plugin {
 			this.settings.pendingHome = [...new Set([...(this.settings.pendingHome ?? []), previous, home.path])];
 			void this.saveSettings();
 		}));
+	}
+
+	private async logFailedStep(runId: number): Promise<void> {
+		const { owner, name } = this.settings.repo;
+		try {
+			this.log.add(`build failed at ${failedBuildStep(await this.api.listRunJobs(owner, name, runId))}`);
+		} catch {
+			// The failed request is already in the log.
+		}
 	}
 
 	onunload(): void {
@@ -324,6 +347,7 @@ export default class GlintPublishPlugin extends Plugin {
 			}
 			new Notice(`Replaced ${item.path} with the live version. Review the change before publishing.`);
 		} catch (error) {
+			this.log.error("live restore failed", error);
 			new Notice(error instanceof Error ? error.message : String(error));
 		}
 	}
@@ -458,6 +482,11 @@ export default class GlintPublishPlugin extends Plugin {
 			callback: () => this.openPublishChanges(),
 		});
 		this.addCommand({
+			id: "show-debug-log",
+			name: "Show debug log",
+			callback: () => new DebugLogModal(this.app, this).open(),
+		});
+		this.addCommand({
 			id: "publish-current-file",
 			name: "Publish current file",
 			checkCallback: (checking) => {
@@ -541,6 +570,7 @@ export default class GlintPublishPlugin extends Plugin {
 				defaultChecked: false,
 			}]).open();
 		} catch (error) {
+			this.log.error("preview failed", error);
 			new Notice(error instanceof Error ? error.message : String(error));
 		}
 	}

@@ -85,6 +85,11 @@ export interface GitHubWorkflowRun {
 	updated_at?: string;
 }
 
+export interface GitHubJob {
+	conclusion: string | null;
+	steps?: { name: string; conclusion: string | null }[];
+}
+
 export interface GitHubWorkflowRuns {
 	total_count: number;
 	workflow_runs: GitHubWorkflowRun[];
@@ -266,6 +271,11 @@ export class GitHubApi {
 			`/repos/${owner}/${repo}/actions/runs?head_sha=${encodeURIComponent(commitSha)}&per_page=10`,
 		);
 		return result.workflow_runs ?? [];
+	}
+
+	async listRunJobs(owner: string, repo: string, runId: number): Promise<GitHubJob[]> {
+		const result = await this.client.request<{ jobs?: GitHubJob[] }>(`/repos/${owner}/${repo}/actions/runs/${runId}/jobs`);
+		return result.jobs ?? [];
 	}
 
 	async listWorkflowRuns(

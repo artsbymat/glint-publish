@@ -1,8 +1,8 @@
-import { assets, assetKey, destination, icon as siteIcon, readLocal, validateIcon, vaultNames } from "../site/Customization";
+import { assets, assetKey, destination, icon as siteIcon, readLocal, validateIcon } from "../site/Customization";
 import { PublishFileTree, FolderNode, buildTree, tallyTree, collectPaths, updateCheckbox } from "./PublishFileTree";
 import { PublishSelection } from "../publish/PublishSelection";
 import { homepageChanges, pendingHomepageUploads } from "../publish/HomepageChanges";
-import { isRemovalBucket, publishPlan } from "../publish/PublishPlan";
+import { isRemovalBucket } from "../publish/PublishPlan";
 import { PublishScreen } from "./PublishView";
 import { homeStatus } from "./StartHere";
 import { App, ConfirmationModal, Menu, Notice, TFile, setIcon, setTooltip } from "obsidian";
@@ -29,10 +29,10 @@ import { baseName, isMarkdownPath } from "../utils/paths";
 import { FilterModal } from "./FilterModal";
 import { PreviewModal } from "./PreviewModal";
 import { PublishReviewModal } from "./PublishReviewModal";
-import { createBadge, createButton, createIconButton, checkboxButton, progressBar } from "./kit";
+import { DebugLogModal } from "./DebugLogModal";
+import { createBadge, createButton, createIconButton, checkboxButton, openExternal, progressBar } from "./kit";
 
 type Phase = "loading" | "review" | "publishing" | "build" | "done" | "error" | "conflict" | "empty";
-type FileState = "pending" | "uploading" | "uploaded" | "deleting" | "deleted" | "failed";
 
 interface SectionSpec {
 	custom?: boolean;
@@ -46,8 +46,6 @@ const SECTIONS: SectionSpec[] = [
 	{ bucket: "deleted", title: "Missing or excluded locally" },
 	{ bucket: "unchanged", title: "Live files" },
 ];
-
-const PROGRESS_ROWS = 200;
 
 interface SectionHandle {
 	spec: SectionSpec;
@@ -78,12 +76,11 @@ export class PublishChangesModal extends PublishScreen {
 	private restoreSelection: { items: readonly DiffItem[]; manual: ReadonlySet<string> } | null = null;
 	private changedSinceReview = new Set<string>();
 	private readonly tree = new PublishFileTree();
-	private completed = "";
 	private error = "";
 	private loadingText = "Reading the live site…";
 	private loadRatio = 0;
-	private fileStates = new Map<string, FileState>();
-	private changedRows = new Set<string>();
+	/** Set once a publish starts, so the status screen knows which step it reached. */
+	private uploads: { done: number; total: number } | null = null;
 	private customCollapsed = false;
 	private sectionEls: SectionHandle[] = [];
 	private readonly pendingFiles = new WeakMap<Element, () => void>();
@@ -151,7 +148,9 @@ export class PublishChangesModal extends PublishScreen {
 
 	private async loadReview(preserve = false): Promise<void> {
 		this.phase = "loading";
+		this.uploads = null;
 		this.repoMissing = false;
+		this.plugin.log.add("review loading");
 		this.loadRatio = 0;
 		this.bodyScrollTop = 0;
 		this.loadingText = "Reading the live site…";
@@ -262,6 +261,7 @@ export class PublishChangesModal extends PublishScreen {
 					? (error as { status: number }).status
 					: 0;
 			this.phase = "error";
+			this.plugin.log.error("review failed", error);
 			this.repoMissing = status === 404;
 			this.error = this.repoMissing
 				? `The repository ${this.repoLabel.split(" · ")[0]} is missing on GitHub. It may have been renamed or deleted. Open settings and log out to choose a repository again.`
@@ -278,6 +278,9 @@ export class PublishChangesModal extends PublishScreen {
 				this.tree.collapsed.delete(section.bucket);
 			}
 		}
+		this.plugin.log.add("review ready", {
+			changed: budget.changed.length, new: budget.new.length, missing: budget.deleted.length, live: budget.unchanged.length,
+		});
 		this.phase = SECTIONS.some(({ bucket }) => budget[bucket].length > 0) ? "review" : "empty";
 		this.render();
 	}
@@ -393,7 +396,6 @@ export class PublishChangesModal extends PublishScreen {
 	private render(): void {
 		const el = this.contentEl;
 		const scrollTop = el.scrollTop;
-		const detailsOpen = el.querySelector<HTMLDetailsElement>(".glint-deploy-details")?.open ?? false;
 		el.empty();
 		el.toggleClass("glint-modal-compact", false);
 		el.toggleClass("glint-scroll-status", this.phase !== "review" && this.phase !== "empty");
@@ -401,13 +403,9 @@ export class PublishChangesModal extends PublishScreen {
 			this.renderLoading(el);
 			return;
 		}
-		if (this.phase === "publishing" || this.phase === "build" || this.phase === "done") {
-			this.renderProgress(el, detailsOpen);
+		if (this.phase !== "review" && this.phase !== "empty") {
+			this.renderStatus(el);
 			el.scrollTop = scrollTop;
-			return;
-		}
-		if (this.phase === "error" || this.phase === "conflict") {
-			this.renderError(el);
 			return;
 		}
 		this.renderReview(el);
@@ -1092,7 +1090,17 @@ export class PublishChangesModal extends PublishScreen {
 		if (this.phase !== "review" || this.destroyed) return;
 		this.phase = "publishing";
 		this.error = "";
-		this.fileStates.clear();
+		const removals = items.filter(item => isRemovalBucket(item.bucket)).length;
+		const uploads = { done: 0, total: items.length - removals };
+		this.uploads = uploads;
+		const sizes = items.filter(item => !isRemovalBucket(item.bucket))
+			.map(item => this.app.vault.getFileByPath(item.path)?.stat.size ?? 0);
+		this.plugin.log.add("publish started", {
+			uploads: uploads.total,
+			removals,
+			totalKB: Math.ceil(sizes.reduce((sum, size) => sum + size, 0) / 1024),
+			largestKB: Math.ceil(sizes.reduce((largest, size) => Math.max(largest, size), 0) / 1024),
+		});
 		this.render();
 		try {
 			if (this.plugin.reviewCacheKey() !== key) {
@@ -1111,7 +1119,6 @@ export class PublishChangesModal extends PublishScreen {
 			for (const item of items) {
 				const path = item.path;
 				if (isRemovalBucket(item.bucket)) {
-					this.fileStates.set(path, "deleting");
 					deletions.push(destination(repo.contentFolder, path));
 					continue;
 				}
@@ -1130,9 +1137,7 @@ export class PublishChangesModal extends PublishScreen {
 						return bytes;
 					},
 				});
-				this.fileStates.set(path, "pending");
 			}
-			this.render();
 			const result = await commitFiles(this.plugin.api, {
 				owner: repo.owner,
 				repo: repo.name,
@@ -1152,19 +1157,13 @@ export class PublishChangesModal extends PublishScreen {
 						throw new ReviewConflict("The branch or publish settings changed. Review the latest changes.");
 					}
 				},
-				onFile: (repoPath, state) => {
-					const vaultPath = vaultNames.get(repoPath) ?? (repoPath.startsWith(`${repo.contentFolder}/`)
-						? repoPath.slice(repo.contentFolder.length + 1)
-						: repoPath);
-					this.fileStates.set(vaultPath, state);
-					this.changedRows.add(vaultPath);
-					this.updateProgressRows();
+				onFile: (_path, state) => {
+					if (state !== "uploaded") return;
+					uploads.done += 1;
+					this.updateUploads();
 				},
 			});
-			for (const item of items) {
-				if (isRemovalBucket(item.bucket)) this.fileStates.set(item.path, "deleted");
-			}
-			this.completed = publishPlan(items).completed;
+			this.plugin.log.add("publish saved");
 			this.commitSha = result.commitSha;
 			const pending = this.plugin.settings.pendingHome;
 			if (pending?.some(path => items.some(item => item.path === path))) {
@@ -1184,6 +1183,7 @@ export class PublishChangesModal extends PublishScreen {
 			if (error instanceof ReviewConflict || status === 409 || status === 422) {
 				this.plugin.invalidateReviewCache();
 				this.phase = "conflict";
+				this.plugin.log.error("publish conflict", error, { uploaded: uploads.done });
 				this.restoreSelection = { items: this.plugin.reviewCacheKey() === key ? items : [], manual };
 				this.error = error instanceof ReviewConflict
 					? error.message
@@ -1192,6 +1192,8 @@ export class PublishChangesModal extends PublishScreen {
 				return;
 			} else {
 				this.phase = "error";
+				this.plugin.log.error("publish failed", error, { uploaded: uploads.done });
+				this.restoreSelection = { items: this.plugin.reviewCacheKey() === key ? items : [], manual };
 				this.error = error instanceof Error ? error.message : String(error);
 			}
 			this.render();
@@ -1201,272 +1203,119 @@ export class PublishChangesModal extends PublishScreen {
 	private watchBuild(owner: string, repo: string, sha: string, workflow?: string): void {
 		this.unsubscribeBuild?.();
 		this.plugin.buildWatcher.watch(owner, repo, sha, workflow);
-		this.unsubscribeBuild = this.plugin.buildWatcher.subscribe((state) => {
-			if (this.destroyed) return;
-			this.buildState = state;
-			if (state.phase === "success") this.phase = "done";
-			else if (state.phase === "failure" || state.phase === "cancelled") {
-				this.phase = "error";
-				this.error =
-					state.message ??
-					(state.phase === "failure"
-						? "GitHub Actions reported a build failure."
-						: "The build was cancelled on GitHub.");
-			} else this.phase = "build";
-			this.render();
+		this.unsubscribeBuild = this.plugin.buildWatcher.subscribe(state => this.applyBuildState(state));
+	}
+
+	private applyBuildState(state: BuildState): void {
+		if (this.destroyed) return;
+		this.buildState = state;
+		if (state.phase === "success") this.phase = "done";
+		else if (state.phase === "failure" || state.phase === "cancelled") {
+			this.phase = "error";
+		} else this.phase = "build";
+		this.render();
+	}
+
+	private updateUploads(): void {
+		if (this.phase !== "publishing" || !this.uploads) return;
+		const { done, total } = this.uploads;
+		if (done >= total) return this.render();
+		this.contentEl.querySelector(".glint-status-count")?.setText(`${done} of ${total}`);
+		const fill = this.contentEl.querySelector<HTMLElement>(".glint-progress-fill");
+		if (fill) fill.style.width = `${(done / total) * 100}%`;
+	}
+
+	private get buildStopped(): boolean {
+		return this.phase === "error" && (this.buildState?.phase === "failure" || this.buildState?.phase === "cancelled");
+	}
+
+	private statusText(): { title: string; message: string } {
+		const site = this.plugin.getSiteUrl()?.replace(/^https?:\/\//, "") ?? "your site";
+		switch (this.phase) {
+			case "publishing": return { title: "Publishing…", message: site };
+			case "build": return { title: "Updating your site…", message: "You can close this. GitHub will finish the update." };
+			case "done": return { title: "Published", message: "Changes can take a few minutes to appear." };
+			case "conflict": return { title: "Review is out of date", message: this.error };
+		}
+		if (this.buildStopped) {
+			return {
+				title: this.buildState?.phase === "cancelled" ? "Site update cancelled" : "Site update failed",
+				message: "Your files are saved on GitHub, but the site was not updated.",
+			};
+		}
+		return { title: this.uploads ? "Publish failed" : this.needsSetup ? "Setup needed" : "Could not load changes", message: this.error };
+	}
+
+	private get needsSetup(): boolean {
+		return !this.plugin.isLoggedIn || !this.plugin.isSiteConfigured;
+	}
+
+	/** One layout for every publish result: outcome, steps, then actions. */
+	private renderStatus(el: HTMLElement): void {
+		const failed = this.phase === "error" || this.phase === "conflict";
+		const { title, message } = this.statusText();
+		const status = el.createDiv({ cls: "glint-status", attr: { role: failed ? "alert" : "status" } });
+		if (failed || this.phase === "done") {
+			setIcon(status.createDiv({ cls: `glint-status-icon ${failed ? "is-failed" : "is-done"}` }), failed ? "x" : "check");
+		} else status.createDiv({ cls: "glint-spinner" });
+		status.createDiv({ cls: "glint-status-title", text: title });
+		status.createDiv({ cls: "glint-muted glint-status-message", text: message });
+		if (this.uploads) this.renderSteps(el, this.uploads, failed);
+		if (this.phase === "build" && this.buildState?.message) {
+			el.createDiv({ cls: "glint-muted glint-hint", text: this.buildState.message });
+		}
+		if (this.phase !== "publishing") this.renderStatusActions(el, failed);
+	}
+
+	private renderSteps(el: HTMLElement, uploads: { done: number; total: number }, failed: boolean): void {
+		const current = this.phase === "done" ? 3 : this.commitSha ? 2 : uploads.done >= uploads.total ? 1 : 0;
+		if (this.phase === "publishing" && current === 0) progressBar(el, uploads.done / uploads.total);
+		const list = el.createDiv({ cls: "glint-setup-list glint-status-steps", attr: { role: "list" } });
+		const steps = [
+			{ label: "Upload files", detail: uploads.total ? `${uploads.done} of ${uploads.total}` : "" },
+			{ label: "Save to GitHub", detail: this.commitSha.slice(0, 7) },
+			{ label: "Update site", detail: this.commitSha && this.buildState ? buildPhaseLabel(this.buildState) : "" },
+		];
+		steps.forEach(({ label, detail }, index) => {
+			const [state, icon, spoken] = index < current ? ["done", "check", "Done"]
+				: index > current ? ["pending", "circle", "Not started"]
+				: failed ? ["failed", "x", "Failed"] : ["active", "loader", "In progress"];
+			const row = list.createDiv({ cls: "glint-setup-row", attr: { role: "listitem" } });
+			setIcon(row.createSpan({ cls: `glint-setup-icon is-${state}`, attr: { role: "img", "aria-label": spoken ?? "" } }), icon ?? "");
+			row.createSpan({ text: label });
+			row.createSpan({ cls: `glint-setup-state${index === 0 ? " glint-status-count" : ""}`, text: detail });
 		});
 	}
 
-	private updateProgressRows(): void {
-		if (this.phase !== "publishing") return;
-		const body = this.contentEl.querySelector(".glint-progress-files");
-		const counter = this.contentEl.querySelector<HTMLElement>(".glint-progress-count");
-		if (counter) counter.setText(this.progressCountText());
-		const fill = this.contentEl.querySelector<HTMLElement>(".glint-progress-bar .glint-progress-fill");
-		if (fill) fill.style.width = `${Math.round(this.progressRatio() * 100)}%`;
-		if (!body) return;
-		for (const path of this.changedRows) {
-			const state = this.fileStates.get(path);
-			if (!state) continue;
-			const row = body.querySelector<HTMLElement>(
-				`.glint-progress-row[data-path="${CSS.escape(path)}"]`,
-			);
-			const label = row?.querySelector<HTMLElement>(".glint-progress-state");
-			if (label) label.setText(fileStateLabel(state));
-		}
-		this.changedRows.clear();
-	}
-
-	private progressRatio(): number {
-		const total = this.fileStates.size;
-		if (total === 0) return 0;
-		const done = [...this.fileStates.values()].filter(
-			(state) => state === "uploaded" || state === "deleted",
-		).length;
-		return done / total;
-	}
-
-	private progressCountText(): string {
-		const total = this.fileStates.size;
-		const done = [...this.fileStates.values()].filter(
-			(state) => state === "uploaded" || state === "deleted",
-		).length;
-		return `Uploading ${Math.min(done + 1, total)} of ${total} files…`;
-	}
-
-	private renderDesktopProgressHeader(el: HTMLElement, title: string): void {
-		const phaseIndex = this.progressPhaseIndex();
-		const header = el.createDiv({ cls: "glint-publish-header" });
-		header.createDiv({ cls: "glint-progress-title", text: title });
-		header.createDiv({
-			cls: "glint-muted",
-			text: `Publishing to ${this.plugin.getSiteUrl()?.replace(/^https?:\/\//, "") ?? "your site"} · ${this.repoLabel}`,
-		});
-		const steps = el.createDiv({ cls: "glint-steps" });
-		const labels = ["Preparing", "Uploading", "Committing", "Build", "Done"];
-		labels.forEach((label, index) => {
-			const chip = steps.createDiv({ cls: "glint-step" });
-			chip.toggleClass("is-done", index < phaseIndex);
-			chip.toggleClass("is-active", index === phaseIndex);
-			const dot = chip.createSpan({ cls: "glint-step-dot" });
-			if (index < phaseIndex) setIcon(dot, "check");
-			else dot.setText(String(index + 1));
-			chip.createSpan({ text: label });
-		});
-
-	}
-
-	private renderProgress(el: HTMLElement, detailsOpen: boolean): void {
-		const done = this.phase === "done";
-		const title = done ? "Deploy complete" : this.phase === "build" ? "Deploying site" : "Publishing changes";
-		if (this.view) {
-			const status = el.createDiv({ cls: "glint-deploy-summary", attr: { role: "status" } });
-			if (done) setIcon(status.createSpan({ cls: "glint-result-icon is-success" }), "check");
-			status.createDiv({ cls: "glint-progress-title", text: title });
-			const site = this.plugin.getSiteUrl();
-			if (site) status.createDiv({ cls: "glint-muted", text: site.replace(/^https?:\/\//, "") });
-			if (done) status.createDiv({ cls: "glint-muted", text: "Changes may take a few minutes to appear." });
-			if (this.phase === "build") {
-				status.createDiv({ text: this.buildState?.message || "GitHub will finish deploying even if you close this tab." });
-			}
-		} else {
-			this.renderDesktopProgressHeader(el, title);
-		}
-
-		if (this.phase === "publishing") {
-			progressBar(el, 0).addClass("glint-progress-bar");
-			el.createEl("p", { cls: "glint-muted glint-progress-count", text: this.progressCountText() });
-		}
-
-		if (this.commitSha) {
-			el.createDiv({ cls: "glint-muted", text: "Changes committed · " + this.completed });
-			const details = this.view ? el.createEl("details", { cls: "glint-deploy-details" }) : null;
-			if (details) {
-				details.open = detailsOpen;
-				details.createEl("summary", { text: "Deployment details" });
-				details.createDiv({ cls: "glint-muted", text: this.repoLabel });
-			}
-			const card = (details ?? el).createDiv({ cls: "glint-result-card" });
-			const head = card.createDiv({ cls: "glint-result-head" });
-			setIcon(head.createSpan({ cls: "glint-result-icon is-success" }), "check");
-			const text = head.createDiv();
-			text.createDiv({
-				cls: "glint-result-title",
-				text: `Commit pushed to ${this.committedRepo?.branch ?? this.plugin.settings.repo.branch}`,
-			});
-			text.createDiv({
-				cls: "glint-muted",
-				text: `${this.commitSha.slice(0, 7)} · ${DEFAULT_COMMIT_MESSAGE}`,
-			});
-			if (this.phase === "build" || this.phase === "done") {
-				const build = this.buildState;
-				const statusRow = card.createDiv({ cls: "glint-build-row" });
-				statusRow.createSpan({ cls: "glint-muted", text: "Build status" });
-				const pill = statusRow.createSpan({ cls: "glint-build-status" });
-				pill.setText(build ? buildPhaseLabel(build) : "Waiting for run");
-				pill.addClass(`is-${(build?.phase ?? "waiting").replace(/_/g, "-")}`);
-				if (build?.run) {
-					const run = statusRow.createEl("a", {
-						text: `Run #${build.run.run_number ?? "?"} ↗`,
-						href: build.run.html_url,
-						cls: "glint-link",
-						attr: { target: "_blank", rel: "noopener noreferrer" },
-					});
-					run.addEventListener("click", (event) => {
-						event.preventDefault();
-						window.open(build.run?.html_url ?? "", "_blank");
-					});
-				}
-				if (build?.message && !this.view) card.createEl("p", { cls: "glint-muted", text: build.message });
-			}
-		}
-
-		if (this.phase === "publishing") {
-			if (this.view) return;
-			const body = el.createDiv({ cls: "glint-progress-files" });
-			const rows = [...this.fileStates.entries()].slice(0, PROGRESS_ROWS);
-			for (const [path, state] of rows) {
-				const row = body.createDiv({ cls: "glint-progress-row", attr: { "data-path": path } });
-				row.createSpan({ cls: "glint-row-name", text: path });
-				row.createSpan({ cls: "glint-progress-state", text: fileStateLabel(state) });
-			}
-			const hidden = this.fileStates.size - rows.length;
-			if (hidden > 0) {
-				body.createDiv({
-					cls: "glint-progress-row glint-muted",
-					text: `and ${hidden} more file${hidden === 1 ? "" : "s"}`,
-				});
-			}
-			el.createEl("p", {
-				cls: "glint-muted glint-hint",
-				text: "Nothing on GitHub changes until the commit is created.",
-			});
-			return;
-		}
-
-		if (this.phase === "build") {
-			if (!this.view) {
-				const info = el.createDiv({ cls: "glint-info" });
-				setIcon(info.createSpan({ cls: "glint-info-icon" }), "info");
-				info.createSpan({
-					text: "You can close this window. The deploy continues on GitHub and the status bar updates when it finishes.",
-				});
-			}
-			const footer = el.createDiv({ cls: "glint-publish-footer" });
-			if (this.buildState?.run) {
-				const runButton = createButton(footer, "View deployment", { icon: "external-link" });
-				runButton.addEventListener("click", () => window.open(this.buildState?.run?.html_url ?? "", "_blank"));
-			}
-			const close = createButton(footer, "Close", { cta: true });
-			close.addEventListener("click", () => this.close());
-			return;
-		}
-
-		if (this.phase === "done") {
-			const site = this.plugin.getSiteUrl();
-			const footer = el.createDiv({ cls: "glint-publish-footer" });
-			const done = createButton(footer, "Done", { cta: true });
-			done.addEventListener("click", () => this.close());
-			if (site) {
-				const open = createButton(footer, "Open live site", { icon: "external-link" });
-				open.addEventListener("click", () => window.open(site, "_blank"));
-			}
-			if (!this.view) el.createEl("p", {
-				cls: "glint-muted",
-				text: "GitHub Pages may take a few minutes to serve the new deploy everywhere.",
-			});
-			return;
-		}
-	}
-
-	private renderError(el: HTMLElement): void {
-		const card = el.createDiv({ cls: "glint-result-card glint-error-card" });
-		setIcon(card.createSpan({ cls: "glint-error-icon" }), "alert-triangle");
-		const isBuildFailure =
-			this.buildState?.phase === "failure" || this.buildState?.phase === "cancelled";
-		card.createEl("h3", {
-			text:
-				this.phase === "conflict"
-					? "Review is out of date"
-					: isBuildFailure
-						? "The build failed"
-						: "Publishing stopped",
-		});
-		card.createEl("p", { text: this.error });
-		if (isBuildFailure && this.commitSha) {
-			card.createEl("p", { text: `Commit ${this.commitSha.slice(0, 7)} was pushed. Check GitHub Actions for the deploy result.` });
-		}
+	private renderStatusActions(el: HTMLElement, failed: boolean): void {
 		const footer = el.createDiv({ cls: "glint-publish-footer" });
-		const back = createButton(footer, "Close");
-		back.addEventListener("click", () => this.close());
-		if (this.buildState?.run?.html_url) {
-			const run = createButton(footer, "View deployment", { icon: "external-link" });
-			run.addEventListener("click", () =>
-				window.open(this.buildState?.run?.html_url ?? "", "_blank"),
-			);
+		const repo = this.committedRepo;
+		const runUrl = this.buildState?.run?.html_url ?? (repo ? `https://github.com/${repo.owner}/${repo.name}/actions` : "");
+		if (failed && !this.needsSetup) {
+			createButton(footer, "View log").onclick = () => new DebugLogModal(this.app, this.plugin).open();
 		}
-		if (isBuildFailure && this.committedRepo) {
-			if (!this.buildState?.run?.html_url) {
-				const { owner, name } = this.committedRepo;
-				const actions = createButton(footer, "Open GitHub Actions", { icon: "external-link" });
-				actions.addEventListener("click", () => window.open(`https://github.com/${owner}/${name}/actions`, "_blank"));
-			}
-			return;
+		if (this.phase === "build" && this.buildState?.run) {
+			createButton(footer, "View on GitHub").onclick = () => openExternal(runUrl);
 		}
-		if (this.phase === "conflict") {
-			const review = createButton(footer, "Review latest changes", { cta: true });
-			review.addEventListener("click", () => {
-				void this.loadReview();
-			});
-		} else if (this.repoMissing && this.plugin.isLoggedIn && this.plugin.isSiteConfigured) {
+		const site = this.plugin.getSiteUrl();
+		if (this.phase === "done" && site) createButton(footer, "Open site").onclick = () => openExternal(site);
+		createButton(footer, this.phase === "done" ? "Done" : "Close", { cta: !failed }).onclick = () => this.close();
+		if (!failed) return;
+		if (this.buildStopped) {
+			createButton(footer, "View on GitHub", { cta: true }).onclick = () => openExternal(runUrl);
+		} else if (this.needsSetup) {
+			createButton(footer, "Open setup", { cta: true }).onclick = () => {
+				this.close();
+				this.plugin.openOnboarding();
+			};
+		} else if (this.repoMissing) {
 			createButton(footer, "Open settings", { cta: true }).onclick = () => {
 				if (!this.view) this.close();
 				this.plugin.openSettings();
 			};
-		} else if (!this.plugin.isLoggedIn || !this.plugin.isSiteConfigured) {
-			const setup = createButton(footer, "Open setup", { cta: true });
-			setup.addEventListener("click", () => {
-				this.close();
-				this.plugin.openOnboarding();
-			});
 		} else {
-			const retry = createButton(footer, "Try again", { cta: true });
-			retry.addEventListener("click", () => {
-				void this.loadReview();
-			});
+			createButton(footer, this.phase === "conflict" ? "Review changes" : "Try again", { cta: true }).onclick = () => void this.loadReview();
 		}
-	}
-
-	private progressPhaseIndex(): number {
-		if (this.phase === "done" || this.buildState?.phase === "success") return 4;
-		if (this.phase === "build" || this.phase === "error") return 3;
-		if (this.phase === "publishing") {
-			const uploaded = [...this.fileStates.values()].every(
-				(state) => state === "uploaded" || state === "deleted",
-			);
-			return uploaded && this.fileStates.size > 0 ? 2 : 1;
-		}
-		return 0;
 	}
 }
 
@@ -1497,21 +1346,4 @@ function fileIcon(path: string): string {
 	if (path.endsWith(".canvas")) return "layout-dashboard";
 	if (path.endsWith(".base")) return "table";
 	return "file-text";
-}
-
-function fileStateLabel(state: FileState): string {
-	switch (state) {
-		case "pending":
-			return "Waiting";
-		case "uploading":
-			return "Uploading…";
-		case "uploaded":
-			return "Uploaded";
-		case "deleting":
-			return "Deleting…";
-		case "deleted":
-			return "Deleted";
-		case "failed":
-			return "Failed";
-	}
 }

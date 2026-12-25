@@ -21,22 +21,24 @@
 .glint-file-icon svg,
 .glint-folder-icon svg,
 .glint-setup-icon svg,
-.glint-empty-icon svg,
-.glint-error-icon svg {
+.glint-empty-icon svg {
 	width: var(--glint-icon);
 	height: var(--glint-icon);
 }
 
-.glint-wizard-dot svg,
-.glint-step-dot svg {
+.glint-wizard-dot svg {
 	width: var(--glint-icon-xs);
 	height: var(--glint-icon-xs);
 }
 
-.glint-result-icon svg,
 .glint-install-icon svg {
 	width: var(--glint-icon-sm);
 	height: var(--glint-icon-sm);
+}
+
+.glint-status-icon svg {
+	width: 22px;
+	height: 22px;
 }
 
 .glint-onboarding-icon svg,
@@ -515,129 +517,6 @@
 	}
 }
 
-.glint-progress-title {
-	font-size: var(--font-ui-medium);
-	font-weight: var(--font-semibold);
-}
-
-.glint-steps {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--size-4-2, 8px);
-}
-
-.glint-step {
-	display: flex;
-	align-items: center;
-	gap: var(--size-2-2, 4px);
-	color: var(--text-faint);
-	font-size: var(--font-ui-smaller);
-}
-
-.glint-step.is-active,
-.glint-step.is-done {
-	color: var(--text-normal);
-}
-
-.glint-step-dot {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: var(--glint-circle-sm);
-	height: var(--glint-circle-sm);
-	border-radius: 50%;
-	border: 1px solid var(--background-modifier-border);
-	font-size: var(--font-ui-smaller);
-}
-
-.glint-step.is-done .glint-step-dot {
-	background: var(--interactive-accent);
-	border-color: var(--interactive-accent);
-	color: var(--text-on-accent);
-}
-
-.glint-step.is-active .glint-step-dot {
-	border-color: var(--interactive-accent);
-	color: var(--text-accent);
-}
-
-.glint-result-card {
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--glint-radius);
-	padding: var(--size-4-3, 12px);
-	background: var(--background-secondary);
-}
-
-.glint-result-head {
-	display: flex;
-	align-items: flex-start;
-	gap: var(--size-4-2, 8px);
-}
-
-.glint-result-icon {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: var(--glint-circle-md);
-	height: var(--glint-circle-md);
-	border-radius: 50%;
-	flex: 0 0 auto;
-}
-
-.glint-result-icon.is-success {
-	background: color-mix(in srgb, var(--color-green) 20%, transparent);
-	color: var(--text-success);
-}
-
-.glint-result-title {
-	font-weight: var(--font-semibold);
-}
-
-.glint-build-row {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--size-4-2, 8px);
-	margin-top: var(--size-4-2, 8px);
-	font-size: var(--font-ui-smaller);
-}
-
-.glint-build-status {
-	padding: 0 var(--size-2-2, 4px);
-	border-radius: 999px;
-	background: var(--background-modifier-hover);
-}
-
-.glint-build-status.is-success {
-	background: color-mix(in srgb, var(--color-green) 18%, transparent);
-	color: var(--text-success);
-}
-
-.glint-build-status.is-failure,
-.glint-build-status.is-cancelled {
-	background: color-mix(in srgb, var(--color-red) 16%, transparent);
-	color: var(--text-error);
-}
-
-.glint-build-status.is-in-progress,
-.glint-build-status.is-queued {
-	color: var(--text-accent);
-}
-
-.glint-progress-files {
-	display: flex;
-	flex-direction: column;
-	gap: var(--size-2-1, 2px);
-	max-height: 200px;
-	overflow-y: auto;
-	font-size: var(--font-ui-smaller);
-}
-
-.glint-progress-count {
-	margin: 0;
-	font-variant-numeric: tabular-nums;
-}
-
 .glint-tree-pending {
 	height: calc(var(--glint-pending-rows) * 32px);
 }
@@ -648,19 +527,6 @@
 	padding: var(--size-4-2, 8px) 0 var(--size-4-1, 4px);
 }
 
-.glint-progress-row {
-	display: flex;
-	justify-content: space-between;
-	gap: var(--size-4-2, 8px);
-	padding: var(--size-2-1, 2px) 0;
-}
-
-.glint-progress-state {
-	color: var(--text-muted);
-	white-space: nowrap;
-}
-
-.glint-info,
 .glint-callout {
 	display: flex;
 	align-items: flex-start;
@@ -672,7 +538,6 @@
 	font-size: var(--font-ui-smaller);
 }
 
-.glint-info-icon,
 .glint-callout-icon {
 	flex: 0 0 auto;
 	display: inline-flex;
@@ -704,21 +569,6 @@
 
 .glint-callout.is-success .glint-callout-icon {
 	color: var(--text-success);
-}
-
-.glint-error-card {
-	border-color: color-mix(in srgb, var(--color-red) 35%, transparent);
-}
-
-.glint-error-card h3 {
-	margin: 0 0 var(--size-2-2, 4px);
-	font-size: var(--font-ui-medium);
-}
-
-.glint-error-icon {
-	display: inline-flex;
-	margin-bottom: var(--size-2-2, 4px);
-	color: var(--text-error);
 }
 
 .glint-compare-image {
@@ -1229,7 +1079,6 @@
 	}
 
 	.glint-tabs,
-	.glint-progress-row,
 	.glint-setup-row {
 		flex-wrap: wrap;
 	}
@@ -1307,8 +1156,7 @@
 	.glint-row-name,
 	.glint-row-path,
 	.glint-row-reason,
-	.glint-folder-name,
-	.glint-progress-state {
+	.glint-folder-name {
 		max-width: 100%;
 		white-space: normal;
 	}
@@ -1706,6 +1554,11 @@
 	width: 100%;
 }
 
+.glint-scroll-status > .glint-publish-footer,
+.glint-log-modal .glint-publish-footer {
+	justify-content: flex-end;
+}
+
 .glint-publish-screen .glint-publish-footer {
 	justify-content: space-between;
 }
@@ -1736,51 +1589,6 @@
 
 .glint-publish-screen > .modal-content.glint-scroll-status {
 	overflow-y: auto;
-}
-
-.glint-deploy-summary {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	text-align: center;
-	gap: var(--size-4-3, 12px);
-	padding-block: clamp(16px, 6dvh, 48px) var(--size-4-4, 16px);
-	line-height: 1.5;
-}
-
-.glint-deploy-summary .glint-result-icon {
-	width: 48px;
-	height: 48px;
-}
-
-.glint-deploy-summary .glint-result-icon svg {
-	width: 24px;
-	height: 24px;
-}
-
-.glint-deploy-summary .glint-progress-title {
-	font-size: var(--font-ui-large);
-}
-
-.glint-deploy-details summary {
-	cursor: pointer;
-	padding-block: var(--size-4-3, 12px);
-	color: var(--text-muted);
-}
-
-.glint-deploy-details .glint-result-card {
-	margin-top: var(--size-4-3, 12px);
-}
-
-.glint-deploy-details + .glint-publish-footer {
-	margin-top: auto;
-	border: 0;
-	flex-direction: column;
-	align-items: stretch;
-}
-
-.glint-publish-screen .glint-deploy-details + .glint-publish-footer .glint-button {
-	flex: none;
 }
 
 .glint-home-group {
@@ -2050,4 +1858,96 @@
 
 .glint-publish-screen.glint-preview-modal .glint-preview-steps .glint-button {
 	flex: 0 1 120px;
+}
+
+/* Publish status: outcome, steps, then actions. */
+.glint-status {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--size-4-2, 8px);
+	padding-block: var(--size-4-4, 16px) var(--size-4-2, 8px);
+	text-align: center;
+}
+
+.glint-status > .glint-spinner,
+.glint-status-icon {
+	width: 40px;
+	height: 40px;
+	margin-bottom: var(--size-4-1, 4px);
+}
+
+.glint-status-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 50%;
+}
+
+.glint-status-icon.is-done {
+	background: color-mix(in srgb, var(--color-green) 18%, transparent);
+	color: var(--text-success);
+}
+
+.glint-status-icon.is-failed {
+	background: color-mix(in srgb, var(--color-red) 16%, transparent);
+	color: var(--text-error);
+}
+
+.glint-status-title {
+	font-size: var(--font-ui-large);
+	font-weight: var(--font-semibold);
+}
+
+.glint-status-message {
+	max-width: 44ch;
+	line-height: var(--line-height-normal);
+	overflow-wrap: anywhere;
+}
+
+.glint-status-steps {
+	flex: none;
+	gap: 0;
+	padding: var(--size-4-1, 4px) var(--size-4-3, 12px);
+	border-radius: var(--glint-radius);
+	background: var(--background-secondary);
+}
+
+.glint-status-steps > .glint-setup-row {
+	min-height: 36px;
+}
+
+.glint-publish-screen .glint-status-steps > .glint-setup-row {
+	min-height: 44px;
+	font-size: var(--font-ui-medium);
+}
+
+.glint-setup-icon.is-failed {
+	color: var(--text-error);
+}
+
+.glint-status-count {
+	font-variant-numeric: tabular-nums;
+}
+
+.glint-publish-screen .glint-scroll-status > .glint-publish-footer {
+	margin-top: auto;
+}
+
+.glint-publish-screen .glint-scroll-status > .glint-publish-footer .glint-button {
+	flex: 1 1 auto;
+	padding-inline: var(--size-4-2, 8px);
+}
+
+.glint-log-text {
+	max-height: 45vh;
+	margin: 0 0 var(--size-4-3, 12px);
+	padding: var(--size-4-3, 12px);
+	overflow: auto;
+	border-radius: var(--glint-radius);
+	background: var(--background-secondary);
+	font-size: var(--font-ui-smaller);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	user-select: text;
 }

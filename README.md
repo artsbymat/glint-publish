@@ -49,7 +49,7 @@ Saving filters retains eligible manual selections for the same destination. A fi
 
 **Review and publish** shows the site address and each planned update or removal. The repository, branch and content folder are in **Settings → Glint Publish**. Select a file to preview it, then use **Previous** and **Next** to check the rest. The confirmation button shows how many files will be published or removed. The plugin validates the bytes it uploads against the reviewed files and pushes one commit. If the selected local content or the remote branch changes, the plugin reloads the comparison and asks you to confirm again.
 
-The dialog shows the commit SHA and the separate GitHub Actions deploy status. If the deploy fails, open the workflow run to diagnose or rerun it. You can close the dialog while the status bar follows the deploy.
+The dialog shows each step: upload, save to GitHub, and the site update. If the site update fails, choose **View on GitHub** to diagnose or rerun the workflow. You can close the dialog while the status bar follows the deploy.
 
 ### Per-file actions
 
@@ -112,6 +112,7 @@ GitHub Pages serves the deployed artifact. The plugin does not run a local previ
 - Device codes and publish URLs are displayed as selectable text for manual copying.
 - Tokens are read and written through Obsidian SecretStorage. Logging out clears them.
 - The GitHub App requests `actions: read`, `contents: write`, `metadata: read`, `pages: write`, `repository_creation: write`, and `workflows: write`.
+- **View log** on a failed publish and the **Show debug log** command open a short record of plugin steps (sign-in, setup, settings and publishing), file counts and sizes, the failed build step, error types and GitHub status codes. It leaves out file names, note content, repository and account details. The log stays in memory until Obsidian closes and is never sent automatically; you copy it yourself.
 - Published notes are public if the repository or Pages site is public. Review the selection before publishing.
 
 ## Development
