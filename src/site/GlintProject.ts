@@ -1,3 +1,4 @@
+import { readFeatures, writeFeatures } from "./SiteFeatures";
 import { isMap, isSeq, parseDocument, stringify, type Document } from "yaml";
 import { BUILD_SCRIPT_PATH, CONFIG_PATH, WORKFLOW_PATH } from "../constants";
 import { isDotPath } from "../utils/paths";
@@ -144,6 +145,10 @@ export function readConfigValues(text: string): LoadedConfigValues | null {
 	}
 }
 
+export function readConfigFeatures(text: string, version: string | null): Map<string, boolean> {
+	return readFeatures(parseDocument(text), version);
+}
+
 export function ignorePatternFolders(patterns: readonly string[]): string[] {
 	const folders = new Set<string>();
 	for (const raw of patterns) {
@@ -157,12 +162,13 @@ export function ignorePatternFolders(patterns: readonly string[]): string[] {
 
 export function updateConfigText(
 	text: string,
-	values: Partial<Pick<GlintConfigValues, "pageTitle" | "baseUrl">> & { disableExplicitPublish?: boolean },
+	values: Partial<Pick<GlintConfigValues, "pageTitle" | "baseUrl">> & { disableExplicitPublish?: boolean; features?: ReadonlyMap<string, boolean> },
 ): string {
 	const document = parseDocument(text);
 	if (document.errors.length > 0) throw new Error("glint.config.yaml is not valid YAML.");
 	if (values.pageTitle !== undefined) document.setIn(["configuration", "pageTitle"], values.pageTitle);
 	if (values.baseUrl !== undefined) document.setIn(["configuration", "baseUrl"], values.baseUrl);
+	if (values.features) writeFeatures(document, values.features);
 	if (values.disableExplicitPublish) {
 		const path = explicitPublishPath(document) ?? (document.has("plugins") ? null : ["plugins", "explicit-publish"]);
 		if (path) {

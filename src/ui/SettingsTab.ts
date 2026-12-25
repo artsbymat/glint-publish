@@ -8,15 +8,27 @@ import {
 	SettingDefinitionItem,
 } from "obsidian";
 import type GlintPublishPlugin from "../main";
-import { BUILD_SCRIPT_PATH, DEFAULT_PAGE_TITLE, GLINT_APP_SETTINGS_URL, WORKFLOW_PATH } from "../constants";
-import { normalizeFolder } from "../settings";
+import { BUILD_SCRIPT_PATH, CONFIG_PATH, DEFAULT_PAGE_TITLE, GITHUB_WEB, GLINT_APP_SETTINGS_URL, WORKFLOW_PATH } from "../constants";
+import { normalizeFolder, RepoSettings } from "../settings";
+import { SITE_FEATURES, supportsFeature } from "../site/SiteFeatures";
+import type { LoadedConfig } from "../site/SiteSettingsService";
 import { normalizeBaseUrl } from "../utils/paths";
 import { FilterModal } from "./FilterModal";
 import { changeHome, chooseHome, homeStatus } from "./StartHere";
-import { createButton, createIconButton, externalLink } from "./kit";
+import { DebugLogModal } from "./DebugLogModal";
+import { createButton, createIconButton, openExternal } from "./kit";
+
+const FEATURE = "feature:";
 
 export class GlintPublishSettingTab extends PluginSettingTab {
-	private installStatus = "";
+	private accessStatus = "";
+	private site: LoadedConfig | null = null;
+	private siteError = "";
+	private loadingSite = false;
+	private saving = false;
+	/** Feature switches the user changed but has not saved. */
+	private readonly featureChanges = new Map<string, boolean>();
+	private refreshFeatureSave: (() => void) | null = null;
 
 	constructor(
 		app: App,
@@ -27,97 +39,79 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 
 	hide(): void {
 		super.hide();
+		if (this.featureChanges.size) new Notice("Site features have unsaved changes.");
+		this.site = null;
+		this.siteError = "";
 		this.plugin.refreshPublishTabs();
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
-		return [
-			{
+		const ready = this.plugin.isLoggedIn && this.plugin.isSiteConfigured;
+		const help: SettingDefinitionItem = {
+			type: "group",
+			heading: "Help",
+			items: [{
+				name: "Debug log",
+				desc: "Send this to the developer when something goes wrong. It has no private details.",
+				render: (setting) => {
+					createButton(setting.controlEl, "View log").onclick = () => new DebugLogModal(this.app, this.plugin).open();
+				},
+			}],
+		};
+		if (!ready) {
+			return [{
 				type: "group",
-				heading: "Account",
-				items: [
-					{
-						name: "GitHub account",
-						desc: "The Glint Publish app signs in with GitHub device flow. Tokens stay in Obsidian SecretStorage.",
-						render: (setting) => this.renderAccount(setting),
-					},
-					{
-						name: "GitHub app access",
-						desc: "Check whether the Glint Publish app can access the site repository.",
-						render: (setting) => this.renderInstallStatus(setting),
-					},
-					{
-						name: "Authorization",
-						desc: "Review or revoke the app on GitHub.",
-						render: (setting) => {
-							externalLink(setting.controlEl, "Manage GitHub app installations ↗", GLINT_APP_SETTINGS_URL);
-						},
-					},
-				],
-			},
+				heading: "Get started",
+				items: [{
+					name: this.plugin.isLoggedIn ? "Finish setup" : "Connect your site",
+					desc: this.plugin.isLoggedIn ? "Choose where your site is stored." : "Sign in to GitHub and create your site.",
+					render: (setting) => this.renderSetup(setting),
+				}],
+			}, help];
+		}
+		return [
 			{
 				type: "group",
 				heading: "Site",
 				items: [
 					{
-						name: "Repository",
-						desc: "Log out and run setup to change the repository.",
-						control: {
-							type: "text",
-							key: "repository",
-							disabled: true,
-							placeholder: "owner/repository",
-							validate: (value) => validateRepository(value),
+						name: "Your site",
+						desc: this.plugin.getSiteUrl()?.replace(/^https?:\/\//, "") ?? "",
+						render: (setting) => {
+							void this.loadSite();
+							createButton(setting.controlEl, "Open site", { icon: "external-link" }).onclick = () => this.plugin.openLiveSite();
 						},
 					},
 					{
-						name: "Branch",
-						desc: "Branch that holds the site and triggers the deploy workflow.",
-						control: {
-							type: "text",
-							key: "branch",
-							placeholder: "main",
-							validate: (value) => (value.trim() ? undefined : "Enter a branch name."),
-						},
+						name: "Title",
+						desc: this.siteError || "Shown at the top of your site.",
+						render: (setting) => this.renderSiteText(setting, "pageTitle", "Site title"),
 					},
 					{
-						name: "Content folder",
-						desc: "Folder in the repository that holds notes and attachments.",
-						control: {
-							type: "text",
-							key: "contentFolder",
-							placeholder: "content",
-							validate: (value) => (value.trim() ? undefined : "Enter a folder name."),
-						},
-					},
-					{
-						name: "Start here",
+						name: "Homepage",
 						render: setting => {
 							const status = homeStatus(this.plugin);
 							setting.setDesc(status.warning || (status.root
-								? "Move or rename index.md to choose a different homepage."
-								: status.path ?? ""));
+								? "index.md. Move or rename it to choose another note."
+								: status.path ?? "Not chosen yet."));
 							const change = createButton(setting.controlEl, "Change");
-							change.disabled = status.root || status.conflict || !this.plugin.isSiteConfigured;
+							change.disabled = status.root || status.conflict;
 							change.onclick = () => chooseHome(this.plugin, this.plugin.settings.filters.excluded,
 								path => void changeHome(this.plugin, path, () => this.update()));
 						},
 					},
 					{
-						name: "Glint build version",
-						desc: "Check the repository’s build script and GitHub Actions workflow.",
-						render: (setting) => this.renderBuildVersion(setting),
-					},
-					{
-						name: "Glint configuration",
-						desc: "Page title and base URL are loaded from glint.config.yaml and committed back when saved.",
-						render: (setting) => this.renderSiteConfig(setting),
+						type: "page",
+						name: "Site features",
+						desc: "Search, graph, Excalidraw and more.",
+						displayValue: () => this.site ? `${[...this.site.features.values()].filter(Boolean).length} on` : "",
+						items: this.featureGroups(),
 					},
 				],
 			},
 			{
 				type: "group",
-				heading: "Site customization",
+				heading: "Appearance",
 				items: ([
 					["Custom CSS", "glint.css"], ["Custom JavaScript", "glint.js"], ["Site icon", "glint-icon.png"],
 				] as const).map(([name, path]) => ({
@@ -132,11 +126,11 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			},
 			{
 				type: "group",
-				heading: "Publish filters",
+				heading: "Folders",
 				items: [
 					{
 						name: "Included folders",
-						desc: "New notes in these folders are selected by default.",
+						desc: "New notes here are selected for you. Drafts and notes with publish: false are not.",
 						render: (setting) => {
 							setting.settingEl.addClass("glint-settings-list-row");
 							this.renderFilterList(setting, "included");
@@ -144,125 +138,247 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 					},
 					{
 						name: "Excluded folders",
-						desc: "Files in these folders are excluded from upload. Glint’s ignorePatterns control what the build renders. Plain paths are copied here while following config.",
+						desc: "Files here are left out, even with publish: true.",
 						render: (setting) => {
 							setting.settingEl.addClass("glint-settings-list-row");
 							this.renderFilterList(setting, "excluded");
 						},
 					},
+				],
+			},
+			{
+				type: "group",
+				heading: "Account",
+				items: [
 					{
-						name: "Selection precedence",
-						desc: "Drafts, publish: false, and excluded folders take priority. Then publish: true and included folders select files by default.",
+						name: "GitHub account",
+						desc: this.plugin.settings.user?.login ? `Signed in as ${this.plugin.settings.user.login}` : "Signed in",
 						render: (setting) => {
-							const button = createButton(setting.controlEl, "Open folder picker", { icon: "folder" });
-							button.addEventListener("click", () => {
-								new FilterModal(this.app, this.plugin, () => this.update()).openModal();
+							createButton(setting.controlEl, "Log out").onclick = () => this.plugin.confirmLogout(() => {
+								this.resetSite();
+								this.update();
 							});
 						},
 					},
+					{
+						name: "Repository access",
+						desc: this.accessStatus || "Check that Glint Publish can update your site.",
+						render: (setting) => this.renderAccess(setting),
+					},
 				],
 			},
+			{
+				type: "group",
+				items: [{
+					type: "page",
+					name: "Advanced",
+					desc: "Repository, branch, site address and Glint version.",
+					items: [
+						{
+							name: "Repository",
+							desc: `${this.plugin.settings.repo.owner}/${this.plugin.settings.repo.name}. Log out to change it.`,
+							render: (setting) => {
+								const { owner, name } = this.plugin.settings.repo;
+								createButton(setting.controlEl, "View on GitHub", { icon: "external-link" }).onclick = () => openExternal(`${GITHUB_WEB}/${owner}/${name}`);
+							},
+						},
+						{
+							name: "Branch",
+							desc: "Branch your site is built from.",
+							control: {
+								type: "text",
+								key: "branch",
+								placeholder: "main",
+								validate: (value) => (value.trim() ? undefined : "Enter a branch name."),
+							},
+						},
+						{
+							name: "Content folder",
+							desc: "Repository folder that holds your notes.",
+							control: {
+								type: "text",
+								key: "contentFolder",
+								placeholder: "content",
+								validate: (value) => (value.trim() ? undefined : "Enter a folder name."),
+							},
+						},
+						{
+							name: "Site address",
+							desc: "Change this only if you use your own domain.",
+							render: (setting) => this.renderSiteText(setting, "baseUrl", "Site address"),
+						},
+						{
+							name: "Glint version",
+							desc: this.site?.version ?? "Builds your site.",
+							render: (setting) => this.renderBuildVersion(setting),
+						},
+					],
+				}],
+			},
+			help,
 		];
 	}
 
 	getControlValue(key: string): unknown {
-		switch (key) {
-			case "repository":
-				return this.plugin.settings.repo.owner && this.plugin.settings.repo.name
-					? `${this.plugin.settings.repo.owner}/${this.plugin.settings.repo.name}`
-					: "";
-			case "branch":
-				return this.plugin.settings.repo.branch;
-			case "contentFolder":
-				return this.plugin.settings.repo.contentFolder;
-			default:
-				return "";
-		}
+		if (key === "branch" || key === "contentFolder") return this.plugin.settings.repo[key];
+		const feature = SITE_FEATURES.find(({ key: name }) => FEATURE + name === key);
+		return feature ? this.featureChanges.get(feature.key) ?? this.site?.features.get(feature.key) ?? false : "";
 	}
 
 	setControlValue(key: string, value: unknown): void {
-		const text = typeof value === "string" ? value.trim() : "";
-		let changed = false;
-		switch (key) {
-			case "repository": {
-				const owner = text.split("/")[0] ?? "";
-				const name = text.split("/")[1] ?? "";
-				changed =
-					owner !== this.plugin.settings.repo.owner ||
-					name !== this.plugin.settings.repo.name;
-				this.plugin.settings.repo.owner = owner;
-				this.plugin.settings.repo.name = name;
-				break;
-			}
-			case "branch":
-				changed = (text || "main") !== this.plugin.settings.repo.branch;
-				this.plugin.settings.repo.branch = text || "main";
-				break;
-			case "contentFolder":
-				changed =
-					(normalizeFolder(text) || "content") !== this.plugin.settings.repo.contentFolder;
-				this.plugin.settings.repo.contentFolder = normalizeFolder(text) || "content";
-				break;
-			default:
-				return;
-		}
-		if (changed) this.plugin.handleRepoChanged();
-		else void this.plugin.saveSettings();
-		this.plugin.updateStatusBar();
-	}
-
-	private renderAccount(setting: Setting): void {
-		setting.settingEl.addClass("glint-settings-row");
-		const wrap = setting.controlEl.createDiv({ cls: "glint-settings-account" });
-		if (!this.plugin.isLoggedIn) {
-			wrap.createSpan({ cls: "glint-muted", text: "Not signed in." });
-			const login = createButton(wrap, "Run setup", { cta: true, icon: "github" });
-			login.addEventListener("click", () => this.plugin.openOnboarding(() => this.update()));
+		if (key.startsWith(FEATURE)) {
+			const name = key.slice(FEATURE.length);
+			if (this.site?.features.get(name) === value) this.featureChanges.delete(name);
+			else this.featureChanges.set(name, value === true);
+			this.refreshFeatureSave?.();
 			return;
 		}
-		const user = this.plugin.settings.user;
-		wrap.createSpan({
-			cls: "glint-settings-user",
-			text: user?.login ? `Signed in as ${user.login}` : "Signed in",
-		});
-		const logout = createButton(wrap, "Log out");
-		logout.addEventListener("click", () => {
-			this.plugin.logout();
-			this.update();
-		});
-		if (this.plugin.isSiteConfigured) return;
-		const setup = createButton(wrap, "Continue setup", { icon: "settings" });
-		setup.addEventListener("click", () => this.plugin.openOnboarding(() => this.update()));
+		if (key !== "branch" && key !== "contentFolder") return;
+		const text = typeof value === "string" ? value.trim() : "";
+		const next = key === "branch" ? text || "main" : normalizeFolder(text) || "content";
+		if (next === this.plugin.settings.repo[key]) return;
+		this.plugin.settings.repo[key] = next;
+		this.resetSite();
+		this.plugin.handleRepoChanged();
 	}
 
-	private renderInstallStatus(setting: Setting): void {
-		setting.settingEl.addClass("glint-settings-row");
-		const wrap = setting.controlEl.createDiv({ cls: "glint-settings-account" });
-		wrap.createSpan({
-			cls: "glint-muted",
-			text: this.installStatus || "Not checked yet.",
-		});
-		const check = createButton(wrap, "Check access", { icon: "refresh-cw" });
-		check.disabled = !this.plugin.isLoggedIn;
-		check.addEventListener("click", () => {
-			void (async () => {
-				try {
-					const result = await this.plugin.onboarding.checkInstallation();
-					this.installStatus = result.installation
-						? `Installed on ${result.installation.account?.login ?? "your account"}`
-						: "Not installed yet. Run setup to install the app.";
-				} catch (error) {
-					this.plugin.log.error("app check failed", error);
-					this.installStatus = error instanceof Error ? error.message : String(error);
-				}
+	private resetSite(): void {
+		this.site = null;
+		this.siteError = "";
+		this.accessStatus = "";
+		this.featureChanges.clear();
+	}
+
+	/** Reads the site configuration once each time settings open. */
+	private async loadSite(): Promise<void> {
+		if (this.site || this.siteError || this.loadingSite) return;
+		const repo = { ...this.plugin.settings.repo };
+		this.loadingSite = true;
+		try {
+			const site = await this.plugin.siteSettings.load(repo);
+			if (!sameRepo(repo, this.plugin.settings.repo)) {
+				// The branch or folder changed while loading. The update below reads the new one.
+			} else if (site.exists) {
+				this.site = site;
+				this.plugin.settings.siteCache = { pageTitle: site.pageTitle, baseUrl: site.baseUrl };
+				await this.plugin.saveSettings();
+			} else this.siteError = `${CONFIG_PATH} is missing from the repository.`;
+		} catch (error) {
+			this.plugin.log.error("settings failed", error);
+			this.siteError = error instanceof Error ? error.message : String(error);
+		} finally {
+			this.loadingSite = false;
+		}
+		this.update();
+	}
+
+	private featureGroups(): SettingDefinitionItem[] {
+		const groups = (["Navigation", "Content", "Reading"] as const).map((heading): SettingDefinitionItem => ({
+			type: "group",
+			heading,
+			items: SITE_FEATURES.filter(feature => feature.group === heading).map(feature => {
+				const available = this.site?.features.has(feature.key) ?? false;
+				const old = this.site && !supportsFeature(feature, this.site.version);
+				return {
+					name: feature.name,
+					desc: old ? `Needs Glint ${feature.since} or later. Upgrade in Advanced.`
+						: this.site && !available ? `Edit ${CONFIG_PATH} in the repository to change this.` : feature.desc,
+					control: { type: "toggle", key: FEATURE + feature.key, disabled: () => !available || this.saving },
+				};
+			}),
+		}));
+		return [...groups, {
+			type: "group",
+			cls: "glint-feature-save",
+			items: [{ name: "Changes", searchable: false, render: (setting) => this.renderFeatureSave(setting) }],
+		}];
+	}
+
+	private renderFeatureSave(setting: Setting): () => void {
+		void this.loadSite();
+		if (this.siteError) {
+			setting.setName("Could not load features").setDesc(this.siteError);
+			createButton(setting.controlEl, "Try again").onclick = () => {
+				this.siteError = "";
 				this.update();
-			})();
-		});
+			};
+			return () => undefined;
+		}
+		const save = createButton(setting.controlEl, "Save", { cta: true });
+		save.onclick = () => void this.saveFeatures();
+		const refresh = (): void => {
+			const count = this.featureChanges.size;
+			setting.setName(!this.site ? "Loading features…" : this.saving ? "Saving…"
+				: count ? `${count} unsaved change${count === 1 ? "" : "s"}` : "No changes");
+			setting.setDesc("Saving updates your site in a few minutes.");
+			save.disabled = !this.site || !count || this.saving;
+		};
+		this.refreshFeatureSave = refresh;
+		refresh();
+		return () => {
+			if (this.refreshFeatureSave === refresh) this.refreshFeatureSave = null;
+		};
+	}
+
+	private async saveFeatures(): Promise<void> {
+		if (!this.site || !this.featureChanges.size || this.saving) return;
+		const changes = new Map(this.featureChanges);
+		if (!await this.saveSite({ features: changes })) return;
+		for (const [key, enabled] of changes) this.site?.features.set(key, enabled);
+		this.featureChanges.clear();
+		this.update();
+	}
+
+	/** Commits the values and follows the build they start. */
+	private async saveSite(values: Parameters<GlintPublishPlugin["siteSettings"]["save"]>[1]): Promise<boolean> {
+		const repo = { ...this.plugin.settings.repo };
+		this.saving = true;
+		this.update();
+		try {
+			const sha = await this.plugin.siteSettings.save(repo, values);
+			this.plugin.invalidateReviewCache();
+			this.plugin.buildWatcher.watch(repo.owner, repo.name, sha, WORKFLOW_PATH);
+			new Notice("Saved. Your site will update in a few minutes.");
+			return true;
+		} catch (error) {
+			this.plugin.log.error("settings failed", error);
+			new Notice(error instanceof Error ? error.message : String(error));
+			return false;
+		} finally {
+			this.saving = false;
+			this.update();
+		}
+	}
+
+	private renderSetup(setting: Setting): void {
+		if (this.plugin.isLoggedIn) {
+			createButton(setting.controlEl, "Log out").onclick = () => this.plugin.confirmLogout(() => this.update());
+		}
+		createButton(setting.controlEl, this.plugin.isLoggedIn ? "Continue setup" : "Run setup", { cta: true }).onclick =
+			() => this.plugin.openOnboarding(() => this.update());
+	}
+
+	private renderAccess(setting: Setting): void {
+		createButton(setting.controlEl, "Manage", { icon: "external-link" }).onclick = () => openExternal(GLINT_APP_SETTINGS_URL);
+		const check = createButton(setting.controlEl, "Check");
+		check.onclick = async () => {
+			check.disabled = true;
+			const { owner, name } = this.plugin.settings.repo;
+			try {
+				const repos = await this.plugin.onboarding.listAllRepos();
+				this.accessStatus = repos.some(repo => repo.full_name.toLowerCase() === `${owner}/${name}`.toLowerCase())
+					? "Glint Publish can update your site."
+					: "Glint Publish cannot access this repository. Choose Manage and add it.";
+			} catch (error) {
+				this.plugin.log.error("app check failed", error);
+				this.accessStatus = error instanceof Error ? error.message : String(error);
+			}
+			this.update();
+		};
 	}
 
 	private renderBuildVersion(setting: Setting): void {
 		const check = createButton(setting.controlEl, "Check for upgrade");
-		check.disabled = !this.plugin.isSiteConfigured || !this.plugin.isLoggedIn;
 		check.addEventListener("click", () => {
 			check.disabled = true;
 			void this.reviewBuildVersion().finally(() => {
@@ -314,80 +430,28 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 		}
 	}
 
-	private renderSiteConfig(setting: Setting): void {
+	private renderSiteText(setting: Setting, key: "pageTitle" | "baseUrl", label: string): void {
 		setting.settingEl.addClass("glint-settings-row");
-		const wrap = setting.controlEl.createDiv({ cls: "glint-site-config" });
-		const cached = this.plugin.settings.siteCache ?? {};
-		const title = wrap.createEl("input", {
-			cls: "glint-input",
-			attr: { type: "text", placeholder: "Page title", "aria-label": "Page title" },
-		});
-		title.value = cached.pageTitle ?? "";
-		const base = wrap.createEl("input", {
-			cls: "glint-input",
-			attr: { type: "text", placeholder: "owner.github.io/site", "aria-label": "Base URL" },
-		});
-		base.value = cached.baseUrl ?? "";
-		const actions = wrap.createDiv({ cls: "glint-settings-actions" });
-		const save = createButton(actions, "Save site settings", { cta: true });
-		save.addEventListener("click", () => {
-			void this.saveSiteConfig(title.value, base.value);
-		});
-		const reload = createButton(actions, "Reload from repository", { icon: "refresh-cw" });
-		reload.addEventListener("click", () => {
-			void this.reloadSiteConfig();
-		});
-	}
-
-	private async saveSiteConfig(pageTitle: string, baseUrl: string): Promise<void> {
-		if (!this.plugin.isSiteConfigured || !this.plugin.isLoggedIn) {
-			new Notice("Finish setup before saving site settings.");
-			return;
-		}
-		const normalized = normalizeBaseUrl(baseUrl);
-		if (!normalized) {
-			new Notice("Enter a valid base URL for your site.");
-			return;
-		}
-		try {
-			await this.plugin.siteSettings.save(this.plugin.settings.repo, {
-				pageTitle: pageTitle.trim() || DEFAULT_PAGE_TITLE,
-				baseUrl: normalized,
-			});
-			this.plugin.settings.siteCache = {
-				pageTitle: pageTitle.trim() || DEFAULT_PAGE_TITLE,
-				baseUrl: normalized,
-			};
-			await this.plugin.saveSettings();
-			new Notice("Site settings committed.");
-			this.update();
-		} catch (error) {
-			this.plugin.log.error("settings failed", error);
-			new Notice(error instanceof Error ? error.message : String(error));
-		}
-	}
-
-	private async reloadSiteConfig(): Promise<void> {
-		if (!this.plugin.isSiteConfigured || !this.plugin.isLoggedIn) {
-			new Notice("Finish setup before loading site settings.");
-			return;
-		}
-		try {
-			const config = await this.plugin.siteSettings.load(this.plugin.settings.repo);
-			if (!config.exists) {
-				new Notice("No glint.config.yaml found in this repository.");
+		const current = this.site?.[key] ?? this.plugin.settings.siteCache?.[key] ?? "";
+		const input = setting.controlEl.createEl("input", { cls: "glint-input", attr: { type: "text", "aria-label": label } });
+		input.value = current;
+		input.disabled = !this.site || this.saving;
+		const save = createButton(setting.controlEl, "Save");
+		const refresh = (): void => { save.disabled = input.disabled || input.value.trim() === current; };
+		refresh();
+		input.oninput = refresh;
+		save.onclick = async () => {
+			const value = key === "baseUrl" ? normalizeBaseUrl(input.value) : input.value.trim() || DEFAULT_PAGE_TITLE;
+			if (!value) {
+				new Notice("Enter a valid site address without spaces.");
 				return;
 			}
-			this.plugin.settings.siteCache = {
-				pageTitle: config.pageTitle,
-				baseUrl: config.baseUrl,
-			};
+			if (!await this.saveSite({ [key]: value })) return;
+			if (this.site) this.site[key] = value;
+			this.plugin.settings.siteCache = { ...this.plugin.settings.siteCache, [key]: value };
 			await this.plugin.saveSettings();
 			this.update();
-		} catch (error) {
-			this.plugin.log.error("settings failed", error);
-			new Notice(error instanceof Error ? error.message : String(error));
-		}
+		};
 	}
 
 	private renderFilterList(setting: Setting, which: "included" | "excluded"): void {
@@ -417,10 +481,10 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			const followsConfig = this.plugin.settings.filters.excludedOverridden !== true;
 			info.createSpan({
 				cls: "glint-muted",
-				text: followsConfig ? "Following glint.config.yaml" : "Edited here",
+				text: followsConfig ? "From your site" : "Your own list",
 			});
 			if (!followsConfig) {
-				const reset = createButton(info, "Follow config", { icon: "refresh-cw" });
+				const reset = createButton(info, "Use site list", { icon: "refresh-cw" });
 				reset.addEventListener("click", () => {
 					void this.plugin.followConfigIgnorePatterns().then(() => this.update());
 				});
@@ -429,10 +493,6 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 	}
 }
 
-function validateRepository(value: string): string | undefined {
-	const trimmed = value.trim();
-	if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/.test(trimmed)) {
-		return "Enter owner/repository, for example artsbymat/my-notes.";
-	}
-	return undefined;
+function sameRepo(a: RepoSettings, b: RepoSettings): boolean {
+	return a.owner === b.owner && a.name === b.name && a.branch === b.branch && a.contentFolder === b.contentFolder;
 }

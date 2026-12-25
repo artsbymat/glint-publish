@@ -1,10 +1,11 @@
 import { GitHubApi } from "../github/GitHubApi";
 import { BUILD_SCRIPT_PATH, CONFIG_PATH, CONFIG_COMMIT_MESSAGE, WORKFLOW_PATH } from "../constants";
 import { commitFiles } from "../publish/Publisher";
-import { fetchRemoteContent, readBlobText } from "./RemoteTree";
+import { SITE_FEATURES, supportsFeature } from "./SiteFeatures";
+import { fetchRemoteContent, readBlobText, RemoteContent } from "./RemoteTree";
 import {
 	buildDeployWorkflow, buildSiteScript, VERSION_PATH,
-	readConfigValues, updateConfigText,
+	readConfigFeatures, readConfigValues, updateConfigText,
 } from "./GlintProject";
 import { RepoSettings } from "../settings";
 
@@ -14,6 +15,8 @@ export interface LoadedConfig {
 	explicitPublish: boolean;
 	ignorePatterns: string[];
 	exists: boolean;
+	version: string | null;
+	features: Map<string, boolean>;
 }
 
 export class SiteSettingsService {
@@ -34,13 +37,31 @@ export class SiteSettingsService {
 				explicitPublish: false,
 				ignorePatterns: [],
 				exists: false,
+				version: null,
+				features: new Map(),
 			};
 		}
 		const values = readConfigValues(remote.config.text);
 		if (!values) {
 			throw new Error(`${CONFIG_PATH} is not valid YAML. Fix it in the repository, then reload.`);
 		}
-		return { ...values, exists: true };
+		const version = await this.readVersion(repo, remote);
+		return { ...values, exists: true, version, features: readConfigFeatures(remote.config.text, version) };
+	}
+
+	private async readBuildFiles(repo: RepoSettings, remote: RemoteContent) {
+		const [script = "", workflow = "", pin = ""] = await Promise.all([BUILD_SCRIPT_PATH, WORKFLOW_PATH, VERSION_PATH].map(async (path) => {
+			const sha = remote.buildFiles.get(path);
+			return sha ? readBlobText(await this.api.getBlob(repo.owner, repo.name, sha)) : "";
+		}));
+		const version = pin.trim() || script.match(/GLINT_VERSION:-([^}]+)}/)?.[1];
+		const configuredVersion = workflow.match(/^\s+GLINT_VERSION:\s*["']?(v[\d.]+)["']?\s*$/m)?.[1];
+		return { script, workflow, pin, version, configuredVersion };
+	}
+
+	private async readVersion(repo: RepoSettings, remote: RemoteContent): Promise<string | null> {
+		const { version, configuredVersion } = await this.readBuildFiles(repo, remote);
+		return configuredVersion ?? version ?? null;
 	}
 
 	async inspectBuildVersion(repo: RepoSettings) {
@@ -48,12 +69,7 @@ export class SiteSettingsService {
 			fetchRemoteContent(this.api, repo.owner, repo.name, repo.branch, repo.contentFolder),
 			this.api.getLatestGlintVersion(),
 		]);
-		const [script, workflow, pin] = await Promise.all([BUILD_SCRIPT_PATH, WORKFLOW_PATH, VERSION_PATH].map(async (path) => {
-			const sha = remote.buildFiles.get(path);
-			return sha ? readBlobText(await this.api.getBlob(repo.owner, repo.name, sha)) : "";
-		}));
-		const version = pin?.trim() || script?.match(/GLINT_VERSION:-([^}]+)}/)?.[1];
-		const configuredVersion = workflow?.match(/^\s+GLINT_VERSION:\s*["']?(v[\d.]+)["']?\s*$/m)?.[1];
+		const { script, workflow, pin, version, configuredVersion } = await this.readBuildFiles(repo, remote);
 		const standardScript = version && /^v\d+\.\d+\.\d+$/.test(version) && script === buildSiteScript(pin ? undefined : version);
 		const incremental = workflow === buildDeployWorkflow(repo.branch, repo.contentFolder, true, pin ? undefined : version);
 		const legacy = workflow === buildDeployWorkflow(repo.branch, repo.contentFolder, false);
@@ -99,7 +115,7 @@ export class SiteSettingsService {
 
 	async save(
 		repo: RepoSettings,
-		values: { pageTitle: string; baseUrl: string; disableExplicitPublish?: boolean },
+		values: { pageTitle?: string; baseUrl?: string; features?: ReadonlyMap<string, boolean> },
 	): Promise<string> {
 		const remote = await fetchRemoteContent(
 			this.api,
@@ -110,6 +126,12 @@ export class SiteSettingsService {
 		);
 		if (!remote.config) {
 			throw new Error(`No ${CONFIG_PATH} found in this repository.`);
+		}
+		const enabled = SITE_FEATURES.filter(feature => feature.since && values.features?.get(feature.key));
+		if (enabled.length) {
+			const version = await this.readVersion(repo, remote);
+			const old = enabled.find(feature => !supportsFeature(feature, version));
+			if (old) throw new Error(`${old.name} needs Glint ${old.since} or later. Upgrade Glint first.`);
 		}
 		const text = updateConfigText(remote.config.text, values);
 		const result = await commitFiles(this.api, {

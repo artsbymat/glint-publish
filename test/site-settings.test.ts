@@ -70,3 +70,24 @@ describe("Glint version upgrades", () => {
 		expect(commitFiles).not.toHaveBeenCalled();
 	});
 });
+
+describe("saving site features", () => {
+	beforeEach(() => vi.clearAllMocks());
+
+	it("does not commit a feature the pinned Glint version rejects", async () => {
+		const api = {
+			getBranch: vi.fn().mockResolvedValue({ commit: { sha: "head", commit: { tree: { sha: "tree" } } } }),
+			getTree: vi.fn().mockResolvedValue({ tree: ["glint.config.yaml", ".glint-version"].map(path => ({ path, sha: path, type: "blob" })) }),
+			getBlob: vi.fn((_owner: string, _repo: string, sha: string) => Promise.resolve({
+				content: sha === ".glint-version" ? "v0.1.10\n" : "configuration: {}\nplugins:\n  graph: true\n",
+			})),
+		} as unknown as GitHubApi;
+		vi.mocked(commitFiles).mockResolvedValue({ commitSha: "saved", uploaded: 1, deleted: 0 });
+		const settings = new SiteSettingsService(api);
+		await expect(settings.save(repo, { features: new Map([["obsidian-plugin-excalidraw", true]]) })).rejects.toThrow("needs Glint v0.1.11");
+		expect(commitFiles).not.toHaveBeenCalled();
+		await expect(settings.save(repo, { features: new Map([["graph", false]]) })).resolves.toBe("saved");
+		const bytes = vi.mocked(commitFiles).mock.calls[0]?.[1].upserts[0]?.bytes;
+		expect(new TextDecoder().decode(bytes)).toBe("configuration: {}\nplugins:\n  graph: false\n");
+	});
+});

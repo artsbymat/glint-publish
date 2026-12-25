@@ -447,7 +447,7 @@ export class PublishChangesModal extends PublishScreen {
 			});
 			link.addEventListener("click", (event) => {
 				event.preventDefault();
-				window.open(site, "_blank");
+				openExternal(site);
 			});
 		}
 		if (this.view && site) {
@@ -1028,7 +1028,7 @@ export class PublishChangesModal extends PublishScreen {
 				entry
 					.setTitle("Open live site")
 					.setIcon("globe")
-					.onClick(() => window.open(liveUrl, "_blank")),
+					.onClick(() => openExternal(liveUrl)),
 			);
 			menu.addItem((entry) =>
 				entry

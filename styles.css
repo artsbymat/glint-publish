@@ -983,28 +983,12 @@
 	font-size: var(--font-ui-smaller);
 }
 
-.glint-settings-account,
-.glint-site-config,
 .glint-settings-actions,
 .glint-filter-summary {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--size-4-2, 8px);
-}
-
-.glint-site-config {
-	flex-direction: column;
-	align-items: stretch;
-	min-width: 220px;
-}
-
-.glint-site-config .glint-input {
-	width: 100%;
-}
-
-.glint-settings-user {
-	font-weight: var(--font-medium);
 }
 
 .setting-item.glint-settings-list-row,
@@ -1167,10 +1151,6 @@
 
 	.glint-diff-number {
 		flex-basis: 30px;
-	}
-
-	.glint-site-config {
-		min-width: 0;
 	}
 
 	.glint-settings-row,
@@ -1646,13 +1626,35 @@
 }
 
 .glint-asset-editor {
-	width: 100%;
-	min-height: 50vh;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+}
+
+.glint-asset-editor .cm-editor {
+	height: 50vh;
+}
+
+.glint-asset-editor:focus-within {
+	border-color: var(--background-modifier-border-focus);
+}
+
+.glint-asset-editor .cm-editor.cm-focused {
+	outline: none;
+}
+
+.glint-asset-editor .cm-scroller {
+	overflow: auto;
 	font-family: var(--font-monospace);
 	font-size: var(--font-ui-small);
 	line-height: 1.5;
 	tab-size: 2;
-	resize: vertical;
+}
+
+.glint-asset-editor .cm-gutters {
+	border: 0;
+	background: transparent;
+	color: var(--text-faint);
 }
 
 /* Review before publishing: a flat list that opens each file in the preview. */
@@ -1950,4 +1952,27 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	user-select: text;
+}
+
+/* Settings: keep Save in reach while scrolling the feature switches. */
+.glint-feature-save {
+	position: sticky;
+	bottom: calc(-1 * var(--size-4-12, 48px));
+	z-index: 1;
+}
+
+.glint-feature-save .setting-items {
+	border: 1px solid var(--background-modifier-border-hover);
+	box-shadow: var(--shadow-l);
+}
+
+.glint-settings-row .glint-input {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+
+.setting-item.glint-settings-list-row .setting-item-control {
+	justify-content: flex-start;
+	font-size: var(--font-ui-small);
+	text-align: start;
 }

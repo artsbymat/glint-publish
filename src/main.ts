@@ -8,6 +8,7 @@ import {
 	Plugin,
 	TFile,
 	TFolder,
+	debounce,
 } from "obsidian";
 import { AuthService } from "./auth/AuthService";
 import { SecretTokens } from "./auth/SecretTokens";
@@ -46,6 +47,7 @@ import { OnboardingModal } from "./ui/OnboardingModal";
 import { PublishChangesModal } from "./ui/PublishChangesModal";
 import { GlintPublishSettingTab } from "./ui/SettingsTab";
 import { StatusBarView } from "./ui/StatusBar";
+import { openExternal } from "./ui/kit";
 
 export default class GlintPublishPlugin extends Plugin {
 	settings: GlintPublishSettings = normalizeSettings(null);
@@ -60,6 +62,7 @@ export default class GlintPublishPlugin extends Plugin {
 	private statusBar: StatusBarView | null = null;
 	private lastBuildPhase = "waiting";
 	readonly log = new DebugLog();
+	private readonly refreshSiteCacheSoon = debounce(() => void this.refreshSiteCache(), 1000, true);
 
 	get scanner(): VaultScanner {
 		return new VaultScanner(this.app, this.settings.filters, this.hashCache);
@@ -167,9 +170,8 @@ export default class GlintPublishPlugin extends Plugin {
 
 	handleRepoChanged(): void {
 		this.settings.siteCache = undefined;
-		this.settings.filters.excludedOverridden = false;
 		void this.saveSettings();
-		void this.refreshSiteCache();
+		this.refreshSiteCacheSoon();
 	}
 
 	async followConfigIgnorePatterns(): Promise<void> {
@@ -182,7 +184,19 @@ export default class GlintPublishPlugin extends Plugin {
 		this.updateStatusBar();
 	}
 
-	logout(): void {
+	confirmLogout(done: () => void): void {
+		const modal = new ConfirmationModal(this.app)
+			.setTitle("Log out of GitHub?")
+			.setContent("Your site stays online and your notes stay in the vault. The chosen repository and excluded folders are cleared on this device.");
+		modal.addButton((button) => button.setButtonText("Log out").setDestructive().onClick(() => {
+			this.logout();
+			done();
+		}));
+		modal.addCancelButton("Cancel");
+		modal.open();
+	}
+
+	private logout(): void {
 		this.auth.logout();
 		const next = clearSession(this.settings);
 		this.settings = next;
@@ -289,7 +303,7 @@ export default class GlintPublishPlugin extends Plugin {
 			new Notice("No live site yet. Finish setup first.");
 			return;
 		}
-		window.open(url, "_blank");
+		openExternal(url);
 	}
 
 	showPublishUrl(url: string | null | undefined): void {

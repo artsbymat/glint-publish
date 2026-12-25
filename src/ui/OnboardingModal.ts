@@ -184,9 +184,10 @@ export class OnboardingModal extends Modal {
 			});
 			details.createDiv({ cls: "glint-muted", text: "Signed in to GitHub" });
 			createButton(user, "Log out").addEventListener("click", () => {
-				this.plugin.logout();
-				this.user = null;
-				this.render();
+				this.plugin.confirmLogout(() => {
+					this.user = null;
+					this.render();
+				});
 			});
 			return;
 		}
@@ -839,7 +840,7 @@ export class OnboardingModal extends Modal {
 		if (this.setupResult) {
 			createButton(footer, "Open live site", { icon: "external-link" }).addEventListener("click", () => {
 				const url = this.plugin.getSiteUrl();
-				if (url) window.open(url, "_blank");
+				if (url) openExternal(url);
 			});
 			createButton(footer, "Publish notes", { cta: true }).addEventListener("click", () => {
 				this.close();

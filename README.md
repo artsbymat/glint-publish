@@ -47,7 +47,7 @@ Open **Publish changes** to compare the repository branch with your vault.
 
 Saving filters retains eligible manual selections for the same destination. A file that becomes excluded will never be selected for removal automatically.
 
-**Review and publish** shows the site address and each planned update or removal. The repository, branch and content folder are in **Settings → Glint Publish**. Select a file to preview it, then use **Previous** and **Next** to check the rest. The confirmation button shows how many files will be published or removed. The plugin validates the bytes it uploads against the reviewed files and pushes one commit. If the selected local content or the remote branch changes, the plugin reloads the comparison and asks you to confirm again.
+**Review and publish** shows the site address and each planned update or removal. The repository, branch and content folder are in **Settings → Glint Publish → Advanced**. Select a file to preview it, then use **Previous** and **Next** to check the rest. The confirmation button shows how many files will be published or removed. The plugin validates the bytes it uploads against the reviewed files and pushes one commit. If the selected local content or the remote branch changes, the plugin reloads the comparison and asks you to confirm again.
 
 The dialog shows each step: upload, save to GitHub, and the site update. If the site update fails, choose **View on GitHub** to diagnose or rerun the workflow. You can close the dialog while the status bar follows the deploy.
 
@@ -72,7 +72,7 @@ If an existing repository enables the `explicit-publish` plugin, Glint hides not
 
 ## Site customization
 
-Open **Settings → Glint Publish → Site customization**. Create or edit the files here, or place them directly at the root of your vault. CSS and JavaScript can be hidden in Obsidian’s file explorer.
+Open **Settings → Glint Publish → Appearance**. Create or edit the files here, or place them directly at the root of your vault. CSS and JavaScript can be hidden in Obsidian’s file explorer.
 
 | Vault file | Repository destination | Purpose |
 | --- | --- | --- |
@@ -89,10 +89,12 @@ The three root names are reserved. If the repository already has an ordinary att
 
 ## Site settings
 
-`glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. Branch and content folder stay local to the vault. Use **Start here → Change** to switch homepages locally. Move or rename a root `index.md` first. Review the old and new notes together in **Publish changes**. If the replacement homepage is missing or excluded, restore it or adjust filters first. For an old homepage that is missing locally, choose **Remove from site** explicitly.
+`glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. The site address, branch and content folder are under **Advanced**; branch and content folder stay local to the vault. Use **Homepage → Change** to switch homepages locally. Move or rename a root `index.md` first. Review the old and new notes together in **Publish changes**. If the replacement homepage is missing or excluded, restore it or adjust filters first. For an old homepage that is missing locally, choose **Remove from site** explicitly.
 
 
-Setup records the latest stable release in `.glint-version`. Builds use that version until you run **Settings → Glint Publish → Check for upgrade** and confirm **Commit upgrade**. For older standard projects, this also migrates the build script and workflow to read the pin. Review customized build files manually.
+Open **Site features** to turn search, graph, Excalidraw, Canvas, Bases, math and other parts of the site on or off. **Save** commits all changes together and starts one build. Only the enabled state changes in `glint.config.yaml`; layout, options and comments stay as written. Excalidraw needs Glint v0.1.11 or later. Page types, privacy plugins such as `encrypted-pages`, and comments are not listed, because switching them can break or expose pages or needs more configuration. Edit those in the repository.
+
+Setup records the latest stable release in `.glint-version`. Builds use that version until you run **Settings → Glint Publish → Advanced → Check for upgrade** and confirm **Commit upgrade**. For older standard projects, this also migrates the build script and workflow to read the pin. Review customized build files manually.
 
 ## Hosting model
 

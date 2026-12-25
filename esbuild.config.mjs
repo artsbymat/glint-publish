@@ -11,7 +11,12 @@ const options = {
 	format: "cjs",
 	target: "es2022",
 	outfile: "main.js",
-	external: ["obsidian", "electron", ...builtinModules],
+	external: [
+		"obsidian", "electron", ...builtinModules,
+		// Obsidian provides these. A bundled copy would not work with its editor.
+		"@codemirror/state", "@codemirror/view", "@codemirror/language", "@codemirror/commands",
+		"@codemirror/autocomplete", "@codemirror/lint", "@lezer/common", "@lezer/highlight", "@lezer/lr",
+	],
 	treeShaking: true,
 	minify: production,
 	sourcemap: production ? false : "inline",

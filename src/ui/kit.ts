@@ -1,4 +1,4 @@
-import { ButtonComponent, setIcon, setTooltip } from "obsidian";
+import { Notice, ButtonComponent, setIcon, setTooltip } from "obsidian";
 import { nextCheckedState } from "../utils/toggle";
 
 export function createButton(
@@ -48,6 +48,8 @@ export function externalLink(parent: HTMLElement, label: string, href: string): 
 
 export function openExternal(href: string): void {
 	window.open(href, "_blank");
+	// The browser can open behind Obsidian, so confirm the click here.
+	new Notice("Opened in your browser.");
 }
 
 export function checkboxButton(

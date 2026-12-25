@@ -1,6 +1,7 @@
 import { App, ConfirmationModal, Modal, Notice, Setting } from "obsidian";
 import { icon, validateIcon } from "../site/Customization";
 import { cssTemplate, jsTemplate } from "../site/Templates";
+import { createCodeEditor } from "./CodeEditor";
 import { createButton } from "./kit";
 
 function report(error: unknown) {
@@ -8,16 +9,17 @@ function report(error: unknown) {
 }
 
 class AssetEditor extends Modal {
+	private editor: ReturnType<typeof createCodeEditor> | null = null;
+
 	constructor(app: App, private path: string, private original: string | null, private saved: () => void) {
 		super(app);
 	}
 
 	onOpen() {
 		this.setTitle(this.path);
-		const area = this.contentEl.createEl("textarea", {
-			cls: "glint-asset-editor", attr: { "aria-label": this.path, spellcheck: "false" },
-		});
-		area.value = this.original ?? (this.path === "glint.css" ? cssTemplate : jsTemplate);
+		const editor = createCodeEditor(this.contentEl.createDiv("glint-asset-editor"), this.path,
+			this.original ?? (this.path === "glint.css" ? cssTemplate : jsTemplate));
+		this.editor = editor;
 		const actions = new Setting(this.contentEl).setDesc("Save locally, then select this file when publishing.");
 		createButton(actions.controlEl, "Cancel").onclick = () => this.close();
 		const save = createButton(actions.controlEl, "Save", { cta: true });
@@ -27,12 +29,17 @@ class AssetEditor extends Modal {
 				const adapter = this.app.vault.adapter;
 				const current = await adapter.exists(this.path) ? await adapter.read(this.path) : null;
 				if (current !== this.original) throw new Error("File changed. Reopen it before saving.");
-				await adapter.write(this.path, area.value);
+				await adapter.write(this.path, editor.state.sliceDoc());
 				this.close();
 				this.saved();
 			} catch (error) { report(error); }
 			finally { save.disabled = false; }
 		};
+	}
+
+	onClose() {
+		this.editor?.destroy();
+		this.editor = null;
 	}
 }
 
