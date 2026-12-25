@@ -33,6 +33,22 @@ export class PublishView extends ItemView {
 		this.screens = [];
 	}
 
+	/** Handles a screen requested while this tab is already open. */
+	show(screen: PublishScreen): void {
+		const root = this.screens[0];
+		if (root?.isBusy()) {
+			if (screen.startsFresh) new Notice("Wait for the current publish to finish.");
+			return;
+		}
+		if (screen.isOverlay) {
+			if (this.screens.at(-1)?.constructor !== screen.constructor) this.push(screen);
+			return;
+		}
+		if (!screen.startsFresh && root?.resume(this.screens.length > 1)) return;
+		while (this.screens.length) this.screens.pop()?.unmount();
+		this.push(screen);
+	}
+
 	push(screen: PublishScreen): void {
 		this.screens.at(-1)?.modalEl.hide();
 		this.screens.push(screen);
@@ -83,10 +99,22 @@ export abstract class PublishScreen {
 
 	private async openTab(): Promise<void> {
 		const workspace = this.app.workspace;
-		const leaf = workspace.getLeaf("tab");
+		let existing: WorkspaceLeaf | undefined = workspace.getLeavesOfType(PUBLISH_VIEW)[0];
+		if (existing?.view instanceof PublishView) {
+			await workspace.revealLeaf(existing);
+			existing.view.show(this);
+			return;
+		}
+		if (existing && !existing.isDeferred) {
+			// Reloading or updating the plugin leaves a dead placeholder tab behind.
+			existing.detach();
+			existing = undefined;
+		}
+		// A restored tab stays deferred until revealed, then opens this screen.
+		const leaf = existing ?? workspace.getLeaf("tab");
 		opening.set(leaf, this);
 		try {
-			await leaf.setViewState({ type: PUBLISH_VIEW, active: true });
+			if (!existing) await leaf.setViewState({ type: PUBLISH_VIEW, active: true });
 			await workspace.revealLeaf(leaf);
 			if (!(leaf.view instanceof PublishView)) throw new Error("Publish view unavailable.");
 		} catch (error) {
@@ -116,6 +144,13 @@ export abstract class PublishScreen {
 		else this.modal?.close();
 	}
 
+	/** Opens on top of the current screen instead of replacing it. */
+	get isOverlay(): boolean { return false; }
+	/** Must not continue from what the tab already shows. */
+	get startsFresh(): boolean { return false; }
+	isBusy(): boolean { return false; }
+	/** Continues an existing screen; returns false when it should be replaced. */
+	resume(_covered: boolean): boolean { return false; }
 	needsRefresh(): boolean { return false; }
 	refresh(): void {}
 

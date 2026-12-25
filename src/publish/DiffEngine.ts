@@ -84,7 +84,6 @@ export function classifyFiles(input: DiffInput): DiffBudget {
 				blobSha: file.blobSha,
 				resolved: file.resolved,
 				defaultChecked: !custom && file.resolved === "included",
-				reason: custom ? "Site customization" : file.kind === "attachment" ? "Linked file" : undefined,
 			});
 			continue;
 		}

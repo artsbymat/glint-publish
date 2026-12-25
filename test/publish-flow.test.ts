@@ -109,6 +109,24 @@ describe("file tree", () => {
 		expect(tallyTree(buildTree(nested.new), new Set(["a/b.md"]))).toEqual({ selected: 1, total: 2 });
 	});
 
+	it("lists only selected files and keeps deselected ones until the view closes", () => {
+		const tree = new PublishFileTree();
+		const items = [...budget.new, ...budget.changed];
+		tree.collapsed.add("new");
+		tree.setSelectedOnly(true);
+		tree.keepSelected(new Set(["New.md"]));
+		expect(tree.collapsed.size).toBe(0);
+		expect(tree.filterItems(items)).toEqual(budget.new);
+		tree.keepSelected(new Set());
+		expect(tree.filterItems(items)).toEqual(budget.new);
+		tree.setSearch("old");
+		expect(tree.filterItems(items)).toEqual([]);
+		tree.setSearch("");
+		tree.setSelectedOnly(false);
+		expect(tree.filterItems(items)).toEqual(items);
+		expect(tree.collapsed.has("new")).toBe(true);
+	});
+
 	it("keeps partial checkbox styling and aria state synchronized", () => {
 		const states = new Map<string, boolean | string>();
 		const button = {

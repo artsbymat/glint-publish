@@ -41,7 +41,8 @@ Open **Publish changes** to compare the repository branch with your vault.
 - **New** notes are checked when frontmatter or an included folder opts them in.
 - **Changed** notes are checked by default. Attachments are selected through references, included folders, or a manual selection.
 - **Missing or excluded locally** and **Live files** list files you can remove from the site. Choose **Remove from site** in the file menu, then review the removal. Local files stay in the vault.
-- **Add linked** follows links to eligible notes, canvases, bases, and media. Automatically selected media follow the notes that reference them.
+- **Add linked files** follows links to eligible notes, canvases, bases, and media. Automatically selected media follow the notes that reference them.
+- The **selected** count at the bottom shows only the selected files. Choose it again to show every file. Selecting more than 100 files at once asks for confirmation.
 - **Publish current file** starts the review with that file and its eligible attachments selected. Go back to selection to adjust the list.
 
 Saving filters retains eligible manual selections for the same destination. A file that becomes excluded will never be selected for removal automatically.

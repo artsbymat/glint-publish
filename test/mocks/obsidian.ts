@@ -13,3 +13,12 @@ export const Platform = {
 export function requestUrl(): never {
 	throw new Error("requestUrl is not available in unit tests.");
 }
+
+export class ItemView {
+	contentEl = {};
+	constructor(readonly leaf: unknown) {}
+}
+
+export class Modal {}
+
+export class Notice {}

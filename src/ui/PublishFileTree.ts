@@ -15,12 +15,22 @@ export class PublishFileTree {
 	private searchSections = new Set<Bucket>();
 	private searchFolders = new Set<string>();
 
+	private only: Set<string> | null = null;
+
+	get selectedOnly(): boolean {
+		return this.only !== null;
+	}
+
+	get filtered(): boolean {
+		return this.selectedOnly || Boolean(this.search.trim());
+	}
+
 	get collapsed() {
-		return this.search.trim() ? this.searchSections : this.normalSections;
+		return this.filtered ? this.searchSections : this.normalSections;
 	}
 
 	get collapsedFolders() {
-		return this.search.trim() ? this.searchFolders : this.normalFolders;
+		return this.filtered ? this.searchFolders : this.normalFolders;
 	}
 
 	folderKey(bucket: Bucket, path: string): string {
@@ -34,6 +44,17 @@ export class PublishFileTree {
 		this.searchFolders.clear();
 	}
 
+	setSelectedOnly(on: boolean): void {
+		this.only = on ? new Set() : null;
+		this.searchSections.clear();
+		this.searchFolders.clear();
+	}
+
+	/** Adds to the selected-only view. Deselected files stay listed so a choice can be undone. */
+	keepSelected(paths: ReadonlySet<string>): void {
+		if (this.only) for (const path of paths) this.only.add(path);
+	}
+
 	*folderKeys(bucket: Bucket, path: string): Generator<string> {
 		let folder = "";
 		for (const part of path.split("/").slice(0, -1)) {
@@ -44,9 +65,10 @@ export class PublishFileTree {
 
 	filterItems(items: DiffItem[]): DiffItem[] {
 		const query = this.search.trim().toLowerCase();
-		if (!query) return items;
+		const only = this.only;
+		if (!query && !only) return items;
 		return items.filter(
-			(item) => item.path.toLowerCase().includes(query),
+			(item) => (!only || only.has(item.path)) && item.path.toLowerCase().includes(query),
 		);
 	}
 }

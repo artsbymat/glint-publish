@@ -24,6 +24,8 @@ export class FilterModal extends PublishScreen {
 		this.excluded = [...plugin.settings.filters.excluded];
 	}
 
+	get isOverlay(): boolean { return true; }
+
 	onOpen(): void {
 		this.modalEl.addClass("glint-filter-modal");
 		this.titleEl.setText("Publish filters");
