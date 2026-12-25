@@ -10,8 +10,9 @@ import { buildTextDiff, looksBinary, TextDiff } from "../publish/TextDiff";
 import { base64ToBytes, bytesToText, formatBytes } from "../utils/format";
 import { baseName, isImagePath, isMarkdownPath, parentFolder } from "../utils/paths";
 import { mimeTypeFor } from "../utils/mime";
-import { createBadge, createButton, createIconButton } from "./kit";
+import { createBadge, createButton, createIconButton, openExternal } from "./kit";
 
+type PreviewMode = "Read" | "Source" | "Changes";
 type ReviewState = "idle" | "loading" | "ready" | "error";
 
 interface ReviewEntry {
@@ -41,7 +42,7 @@ export class PublishReviewModal extends PublishScreen {
 	private page = 1;
 	private loading = 0;
 	private previewRenderer?: Component;
-	private mode: "Read" | "Source" | "Changes" = "Read";
+	private mode: PreviewMode | null = null;
 
 	constructor(
 		app: App,
@@ -50,9 +51,14 @@ export class PublishReviewModal extends PublishScreen {
 		private readonly items: DiffItem[],
 		private readonly onPublish?: () => Promise<void>,
 		private readonly homepage: ReadonlySet<string> = new Set(),
+		private readonly onOpenFile?: () => void,
 	) {
 		super(app);
 	}
+
+	/** Without a publish action this screen only previews a file. */
+	get isOverlay(): boolean { return !this.onPublish; }
+	get startsFresh(): boolean { return !this.onPublish; }
 
 	onOpen(): void {
 		this.modalEl.addClass("glint-review-modal");
@@ -62,7 +68,10 @@ export class PublishReviewModal extends PublishScreen {
 			this.titleEl.prepend(back);
 			back.onclick = () => this.close();
 		}
-		if (!this.onPublish) for (const item of this.items) this.expanded.add(item.path);
+		if (!this.onPublish) {
+			this.modalEl.addClass("glint-preview-modal");
+			for (const item of this.items) this.expanded.add(item.path);
+		}
 		this.entries = this.items.map((item) => ({
 			item,
 			state: "idle",
@@ -92,7 +101,7 @@ export class PublishReviewModal extends PublishScreen {
 		try {
 			if (entry.item.bucket === "new" || entry.item.bucket === "changed") {
 				const bytes = await readLocal(this.app.vault, entry.item.path);
-				if (await gitBlobSha(bytes) !== entry.item.blobSha) {
+				if (this.onPublish && await gitBlobSha(bytes) !== entry.item.blobSha) {
 					throw new Error("This file changed after selection. Reload the comparison before publishing.");
 				}
 				entry.localBytes = bytes;
@@ -178,6 +187,7 @@ export class PublishReviewModal extends PublishScreen {
 
 		list.scrollTop = scroll;
 		if (this.onPublish) this.renderFooter(el);
+		else for (const item of this.items) this.renderPreviewActions(el, item);
 		this.loadExpanded();
 	}
 
@@ -258,14 +268,11 @@ export class PublishReviewModal extends PublishScreen {
 		const head = card.createDiv({
 			cls: "glint-review-head",
 			attr: {
-				role: "button",
-				tabindex: "0",
-				"aria-expanded": String(open),
+				...(this.onPublish ? { role: "button", tabindex: "0", "aria-expanded": String(open) } : {}),
 				"data-review-path": item.path,
 			},
 		});
-		const caret = head.createSpan({ cls: "glint-review-caret" });
-		setIcon(caret, open ? "chevron-down" : "chevron-right");
+		if (this.onPublish) setIcon(head.createSpan({ cls: "glint-review-caret" }), open ? "chevron-down" : "chevron-right");
 		setIcon(head.createSpan({ cls: "glint-file-icon" }), fileIcon(item));
 		const label = head.createDiv({ cls: "glint-file-label" });
 		label.createSpan({ cls: "glint-row-name", text: baseName(item.path) });
@@ -284,23 +291,27 @@ export class PublishReviewModal extends PublishScreen {
 			if (entry.diff.removed > 0)
 				stats.createSpan({ cls: "is-removed", text: `−${entry.diff.removed}` });
 			if (entry.diff.added === 0 && entry.diff.removed === 0) stats.setText("Identical");
+		} else if (!this.onPublish && entry.localBytes && entry.remoteBytes) {
+			stats.setText(`Local ${formatBytes(entry.localBytes.byteLength)} · Live ${formatBytes(entry.remoteBytes.byteLength)}`);
 		} else if (entry.localBytes || entry.remoteBytes) {
 			const size = entry.localBytes?.byteLength ?? entry.remoteBytes?.byteLength ?? 0;
 			stats.setText(formatBytes(size));
 		}
 
-		const toggle = (): void => {
-			if (open) this.expanded.delete(item.path);
-			else this.expanded.add(item.path);
-			this.render();
-		};
-		head.addEventListener("click", toggle);
-		head.addEventListener("keydown", (event) => {
-			if (event.key === "Enter" || event.key === " ") {
-				event.preventDefault();
-				toggle();
-			}
-		});
+		if (this.onPublish) {
+			const toggle = (): void => {
+				if (open) this.expanded.delete(item.path);
+				else this.expanded.add(item.path);
+				this.render();
+			};
+			head.addEventListener("click", toggle);
+			head.addEventListener("keydown", (event) => {
+				if (event.key === "Enter" || event.key === " ") {
+					event.preventDefault();
+					toggle();
+				}
+			});
+		}
 		if (!open) return;
 
 		if (entry.state === "error") {
@@ -308,8 +319,14 @@ export class PublishReviewModal extends PublishScreen {
 			return;
 		}
 		if (entry.state === "idle" || entry.state === "loading") {
-			card.createEl("p", { cls: "glint-muted", text: "Reading the live version…" });
+			card.createEl("p", { cls: "glint-muted", text: item.remoteSha ? "Reading the live version…" : "Reading the file…" });
 			return;
+		}
+		if (!this.onPublish && item.bucket === "deleted" && !this.app.vault.getFileByPath(item.path)) {
+			card.createEl("p", {
+				cls: "glint-callout is-warning",
+				text: "The local file is missing. This is the live version; use it to restore the file.",
+			});
 		}
 		if (isImagePath(item.path)) {
 			this.renderImages(card, entry);
@@ -318,37 +335,38 @@ export class PublishReviewModal extends PublishScreen {
 		if (!this.isText(entry)) {
 			card.createEl("p", {
 				cls: "glint-callout is-warning",
-				text: "This file is binary. The review shows its size.",
+				text: "This file is binary, so only its size is shown.",
 			});
 			return;
 		}
 		const preview = entry.localBytes ?? entry.remoteBytes;
-		if (!this.onPublish && preview && isMarkdownPath(item.path) && item.bucket !== "deleted") {
-			this.renderNote(card, entry, bytesToText(preview));
-			return;
-		}
-		if (!this.onPublish && !entry.diff && preview) {
-			card.createEl("pre", { cls: "glint-note-preview", text: bytesToText(preview) });
+		if (!this.onPublish && preview) {
+			this.renderText(card, entry, bytesToText(preview));
 			return;
 		}
 		this.renderDiff(card, entry);
 	}
 
-	private renderNote(card: HTMLElement, entry: ReviewEntry, text: string): void {
-		const controls = card.createDiv({ cls: "glint-preview-modes", attr: { role: "group", "aria-label": "Note display" } });
-		for (const mode of ["Read", "Source", "Changes"] as const) {
-			if (mode === "Changes" && !entry.diff) continue;
-			const button = createButton(controls, mode);
-			button.setAttribute("aria-pressed", String(mode === this.mode));
-			button.onclick = () => {
-				if (this.mode === mode) return;
-				this.mode = mode;
-				this.render();
-				this.contentEl.querySelector<HTMLElement>(".glint-preview-modes [aria-pressed=true]")?.focus();
-			};
+	private renderText(card: HTMLElement, entry: ReviewEntry, text: string): void {
+		const modes: PreviewMode[] = ["Source"];
+		if (isMarkdownPath(entry.item.path)) modes.unshift("Read");
+		if (entry.diff) modes.push("Changes");
+		const current = this.mode ?? (entry.diff?.rows.length ? "Changes" : modes[0]);
+		if (modes.length > 1) {
+			const controls = card.createDiv({ cls: "glint-preview-modes", attr: { role: "group", "aria-label": "File display" } });
+			for (const mode of modes) {
+				const button = createButton(controls, mode);
+				button.setAttribute("aria-pressed", String(mode === current));
+				button.onclick = () => {
+					if (mode === current) return;
+					this.mode = mode;
+					this.render();
+					this.contentEl.querySelector<HTMLElement>(".glint-preview-modes [aria-pressed=true]")?.focus();
+				};
+			}
 		}
-		if (this.mode === "Changes") return this.renderDiff(card, entry);
-		if (this.mode === "Source") {
+		if (current === "Changes") return this.renderDiff(card, entry);
+		if (current === "Source") {
 			card.createEl("pre", { cls: "glint-note-preview", text });
 			return;
 		}
@@ -412,6 +430,7 @@ export class PublishReviewModal extends PublishScreen {
 				local.createEl("p", { cls: "glint-muted", text: "Removed from the site only. Local files stay in your vault." });
 			}
 		}
+		if (!this.onPublish && !entry.remoteBytes) return;
 		const live = grid.createDiv({ cls: "glint-compare-image" });
 		live.createEl("h4", { text: "Live on GitHub" });
 		if (entry.remoteBytes) {
@@ -420,6 +439,31 @@ export class PublishReviewModal extends PublishScreen {
 			});
 		} else {
 			live.createEl("p", { cls: "glint-muted", text: "Not live yet" });
+		}
+	}
+
+	private renderPreviewActions(el: HTMLElement, item: DiffItem): void {
+		if (assets.has(item.path)) return;
+		const hasLocal = Boolean(this.app.vault.getFileByPath(item.path));
+		const liveUrl = item.remoteSha ? this.plugin.publishUrlFor(item.path) : null;
+		const canRestore = Boolean(item.remoteSha) && item.bucket !== "unchanged";
+		if (!hasLocal && !liveUrl && !canRestore) return;
+		const footer = el.createDiv({ cls: "glint-review-footer" });
+		if (canRestore) {
+			const useLive = createButton(footer, "Use live version", { warning: true });
+			useLive.onclick = () => {
+				this.close();
+				void this.plugin.confirmUseLiveVersion(item);
+			};
+		}
+		if (liveUrl) createButton(footer, "Open live site").onclick = () => openExternal(liveUrl);
+		if (hasLocal) {
+			createButton(footer, "Open file").onclick = () => {
+				void this.app.workspace.openLinkText(item.path, "", Boolean(this.view));
+				if (this.view) return;
+				this.close();
+				this.onOpenFile?.();
+			};
 		}
 	}
 

@@ -53,7 +53,7 @@ The dialog shows the commit SHA and the separate GitHub Actions deploy status. I
 
 ### Per-file actions
 
-Row menus and the file menu provide **Open file**, **Open live site**, **Show publish URL**, **Compare with live**, and **Use live version**. Compare shows a line diff for text files and a side-by-side image comparison for images. **Use live version** overwrites the local file after confirmation and cannot be undone from the dialog.
+Row menus and the file menu provide **Open file**, **Open live site**, **Show publish URL**, **Compare with live**, and **Use live version**. Selecting a file name opens the same preview on desktop and mobile: rendered notes, source text, a line diff against the live version, or both images. **Use live version** overwrites the local file after confirmation and cannot be undone from the dialog.
 
 ## Selection rules
 
@@ -131,7 +131,7 @@ Source layout:
 - `src/github` — REST client and typed endpoints.
 - `src/publish` — scanning, hashing, diffing, commit, and build polling.
 - `src/site` — Glint configuration and repository setup.
-- `src/ui` — review, onboarding, settings, compare, filters, and status bar.
+- `src/ui` — review and preview, onboarding, settings, filters, and status bar.
 - `test` — unit tests with a minimal Obsidian mock.
 
 ## Releasing

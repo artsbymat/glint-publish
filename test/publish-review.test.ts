@@ -51,8 +51,9 @@ const image = classifyFiles({
 }).unchanged;
 
 function mount(publish?: () => Promise<void>, items = image, content = "YWJj") {
-	const plugin = { api: { getBlob: async () => ({ content }) } };
-	const screen = new PublishReviewModal({} as App, plugin as unknown as GlintPublishPlugin, repo, items, publish);
+	const plugin = { api: { getBlob: async () => ({ content }) }, publishUrlFor: () => null };
+	const app = { vault: { getFileByPath: () => null, getAbstractFileByPath: () => null } };
+	const screen = new PublishReviewModal(app as unknown as App, plugin as unknown as GlintPublishPlugin, repo, items, publish);
 	const parent = new TestElement();
 	screen.mount({} as PublishView, parent as unknown as HTMLElement);
 	return { screen, parent };
@@ -94,5 +95,21 @@ it("reads a live note without frontmatter and keeps the complete source availabl
 	};
 	findSource(parent)?.onclick?.();
 	expect(parent.content).toContain(source);
+	screen.onClose();
+});
+
+it("opens a changed file on its changes and offers the live version", async () => {
+	vi.stubGlobal("CSS", { escape: (value: string) => value });
+	const { gitBlobSha } = await import("../src/publish/BlobHash");
+	const bytes = new TextEncoder().encode("local line\n");
+	const changed = classifyFiles({
+		local: [{ path: "style.txt", kind: "attachment", resolved: "candidate", size: bytes.length, blobSha: await gitBlobSha(bytes) }],
+		remote: [{ path: "style.txt", blobSha: "live" }],
+	}).changed;
+	vi.spyOn(await import("../src/site/Customization"), "readLocal").mockResolvedValue(bytes);
+	const { parent, screen } = mount(undefined, changed, btoa("live line\n"));
+	await vi.waitFor(() => expect(parent.content).toContain("live line"));
+	expect(parent.content).toContain("local line");
+	expect(parent.content).toContain("Use live version");
 	screen.onClose();
 });

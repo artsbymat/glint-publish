@@ -37,7 +37,8 @@ import {
 	siteUrlFromBaseUrl,
 	siteUrlFromRepo,
 } from "./utils/paths";
-import { CompareModal } from "./ui/CompareModal";
+import { gitBlobSha } from "./publish/BlobHash";
+import { PublishReviewModal } from "./ui/PublishReviewModal";
 import { FilterModal } from "./ui/FilterModal";
 import { OnboardingModal } from "./ui/OnboardingModal";
 import { PublishChangesModal } from "./ui/PublishChangesModal";
@@ -529,14 +530,16 @@ export default class GlintPublishPlugin extends Plugin {
 				new Notice("This file is not live yet.");
 				return;
 			}
-			new CompareModal(this.app, this, {
+			const blobSha = await gitBlobSha(new Uint8Array(await this.app.vault.readBinary(file)));
+			new PublishReviewModal(this.app, this, { ...repo }, [{
 				path: file.path,
-				bucket: "unchanged",
+				bucket: blobSha === live.blobSha ? "unchanged" : "changed",
 				kind: isNotePath(file.path) ? "note" : "attachment",
+				blobSha,
 				remoteSha: live.blobSha,
 				resolved: "candidate",
 				defaultChecked: false,
-			}).open();
+			}]).open();
 		} catch (error) {
 			new Notice(error instanceof Error ? error.message : String(error));
 		}

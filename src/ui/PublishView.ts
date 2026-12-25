@@ -41,7 +41,7 @@ export class PublishView extends ItemView {
 			return;
 		}
 		if (screen.isOverlay) {
-			if (this.screens.at(-1)?.constructor !== screen.constructor) this.push(screen);
+			if (screen.startsFresh || this.screens.at(-1)?.constructor !== screen.constructor) this.push(screen);
 			return;
 		}
 		if (!screen.startsFresh && root?.resume(this.screens.length > 1)) return;

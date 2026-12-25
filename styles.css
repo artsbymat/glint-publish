@@ -1,7 +1,6 @@
 
 .glint-publish-modal,
 .glint-filter-modal,
-.glint-compare-modal,
 .glint-review-modal,
 .glint-onboarding-modal,
 .glint-confirm-modal {
@@ -48,7 +47,6 @@
 .glint-publish-modal .modal-content,
 .glint-onboarding-modal .modal-content,
 .glint-filter-modal .modal-content,
-.glint-compare-modal .modal-content,
 .glint-review-modal .modal-content {
 	display: flex;
 	flex-direction: column;
@@ -452,8 +450,7 @@
 
 .glint-publish-footer,
 .glint-dialog-footer,
-.glint-wizard-footer,
-.glint-compare-footer {
+.glint-wizard-footer {
 	display: flex;
 	align-items: center;
 	gap: var(--size-4-2, 8px);
@@ -735,28 +732,6 @@
 }
 
 
-.glint-compare-header {
-	display: flex;
-	justify-content: space-between;
-	align-items: baseline;
-	gap: var(--size-4-2, 8px);
-}
-
-.glint-compare-path {
-	font-weight: var(--font-semibold);
-	overflow-wrap: anywhere;
-}
-
-.glint-compare-meta {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-}
-
-.glint-compare-sizes {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-}
-
 .glint-compare-images {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -893,6 +868,11 @@
 	font-size: var(--font-ui-smaller);
 }
 
+.glint-preview-modal .glint-review-stats {
+	flex: none;
+	max-width: 50%;
+}
+
 .glint-review-entry .glint-diff {
 	border: none;
 	border-top: 1px solid var(--background-modifier-border);
@@ -913,17 +893,6 @@
 	flex: 0 0 auto;
 	padding-top: var(--size-4-2, 8px);
 	border-top: 1px solid var(--background-modifier-border);
-}
-
-.glint-diff-head {
-	display: flex;
-	align-items: baseline;
-	position: sticky;
-	top: 0;
-	background: var(--background-secondary);
-	color: var(--text-muted);
-	font-weight: var(--font-semibold);
-	border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .glint-diff-line {
@@ -960,11 +929,6 @@
 	flex: 1 1 auto;
 	padding-right: var(--size-2-2, 4px);
 }
-
-.glint-compare-footer {
-	flex-wrap: wrap;
-}
-
 
 .glint-tabs {
 	display: flex;
@@ -1388,8 +1352,7 @@
 	.glint-publish-modal,
 	.glint-onboarding-modal,
 	.glint-filter-modal,
-	.glint-compare-modal,
-	.glint-review-modal,
+		.glint-review-modal,
 	.glint-confirm-modal,
 	.glint-settings-row,
 	.glint-settings-list-row {
@@ -1659,7 +1622,6 @@
 	.glint-publish-footer,
 	.glint-dialog-footer,
 	.glint-wizard-footer,
-	.glint-compare-footer,
 	.glint-review-footer {
 		flex-wrap: wrap;
 	}
@@ -1968,12 +1930,6 @@
 	flex: 1;
 }
 
-.glint-publish-screen .glint-note-preview {
-	padding: var(--size-4-3, 12px);
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-}
-
 .glint-publish-screen .glint-checkbox::before {
 	inset: -12px;
 }
@@ -2077,33 +2033,118 @@
 	color: var(--text-muted);
 }
 
+/* One preview layout for every file. Only the content scrolls. */
+.modal.glint-preview-modal {
+	width: min(720px, 92vw);
+	height: min(760px, 86vh);
+}
+
+.glint-preview-modal {
+	--glint-preview-pad: var(--size-4-4, 16px);
+	--glint-preview-control: 30px;
+}
+
+.glint-publish-screen.glint-preview-modal {
+	--glint-preview-pad: var(--size-4-3, 12px);
+	--glint-preview-control: 40px;
+}
+
+.glint-preview-modal .glint-review-list {
+	overflow: hidden;
+	padding-right: 0;
+}
+
+.glint-preview-modal .glint-review-entry {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.glint-preview-modal .glint-review-entry > .glint-review-head {
+	display: flex;
+	flex: none;
+	gap: var(--size-4-2, 8px);
+	min-height: 52px;
+	padding: var(--size-4-1, 4px) var(--glint-preview-pad);
+	background: var(--background-secondary);
+	cursor: default;
+	user-select: text;
+}
+
+.glint-preview-modal .glint-review-head > .glint-file-label {
+	flex-direction: column;
+	align-items: stretch;
+	justify-content: center;
+	gap: 0;
+	min-height: 0;
+}
+
+.glint-preview-modal .glint-review-entry > :is(.glint-note-reading, .glint-note-preview, .glint-diff, .glint-compare-images) {
+	flex: 1 1 auto;
+	min-height: 0;
+	max-height: none;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.glint-preview-modal .glint-review-entry > :is(p, .glint-compare-images) {
+	padding: var(--glint-preview-pad);
+}
+
+.glint-preview-modal .glint-compare-images {
+	align-content: start;
+}
+
+.glint-preview-modal .glint-review-footer {
+	justify-content: flex-end;
+}
+
+.glint-publish-screen.glint-preview-modal .glint-review-footer .glint-button {
+	flex: 1 1 auto;
+	width: auto;
+	min-height: 44px;
+	padding-inline: var(--size-4-2, 8px);
+	font-size: var(--font-ui-small);
+}
+
 .glint-preview-modes {
 	display: flex;
-	gap: 4px;
-	padding: 4px 8px;
+	flex: none;
+	gap: var(--size-4-1, 4px);
+	padding: var(--size-4-1, 4px) var(--size-4-2, 8px);
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.glint-publish-screen .glint-preview-modes button.glint-button {
+.glint-preview-modal .glint-preview-modes button.glint-button {
 	flex: 1 1 0;
-	min-height: 40px;
+	min-height: var(--glint-preview-control);
 	box-shadow: none;
 	background: transparent;
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
 }
 
-.glint-publish-screen .glint-preview-modes button.glint-button[aria-pressed="true"] {
+.glint-preview-modal .glint-preview-modes button.glint-button[aria-pressed="true"] {
 	background: var(--background-modifier-hover);
 	color: var(--text-normal);
 	font-weight: var(--font-semibold);
 }
 
 .glint-note-reading {
-	padding: 16px;
+	padding: var(--glint-preview-pad);
 	line-height: var(--line-height-normal);
 	overflow-wrap: anywhere;
-	overflow-x: auto;
+}
+
+.glint-note-preview {
+	margin: 0;
+	padding: var(--glint-preview-pad);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 .glint-note-reading > :first-child {
@@ -2118,12 +2159,6 @@
 	display: block;
 	max-width: 100%;
 	overflow-x: auto;
-}
-
-.glint-publish-screen .glint-note-preview {
-	font-size: var(--font-ui-small);
-	line-height: 1.5;
-	margin: 0;
 }
 
 .glint-asset-editor {
