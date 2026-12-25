@@ -47,7 +47,7 @@ import { OnboardingModal } from "./ui/OnboardingModal";
 import { PublishChangesModal } from "./ui/PublishChangesModal";
 import { GlintPublishSettingTab } from "./ui/SettingsTab";
 import { StatusBarView } from "./ui/StatusBar";
-import { openExternal } from "./ui/kit";
+import { copyText, createButton, openExternal } from "./ui/kit";
 
 export default class GlintPublishPlugin extends Plugin {
 	settings: GlintPublishSettings = normalizeSettings(null);
@@ -201,7 +201,7 @@ export default class GlintPublishPlugin extends Plugin {
 		const next = clearSession(this.settings);
 		this.settings = next;
 		void this.saveSettings();
-		new Notice("Signed out of GitHub.");
+		new Notice("Logged out of GitHub.");
 	}
 
 	openPublishChanges(options: { quickPath?: string } = {}): void {
@@ -300,7 +300,7 @@ export default class GlintPublishPlugin extends Plugin {
 	openLiveSite(vaultPath?: string): void {
 		const url = vaultPath ? this.publishUrlFor(vaultPath) : this.getSiteUrl();
 		if (!url) {
-			new Notice("No live site yet. Finish setup first.");
+			new Notice("No site yet. Finish setup first.");
 			return;
 		}
 		openExternal(url);
@@ -308,16 +308,19 @@ export default class GlintPublishPlugin extends Plugin {
 
 	showPublishUrl(url: string | null | undefined): void {
 		if (!url) {
-			new Notice("No publish URL is available yet.");
+			new Notice("No site link yet.");
 			return;
 		}
 		const modal = new Modal(this.app);
-		modal.setTitle("Publish URL");
+		modal.setTitle("Site link");
 		const input = modal.contentEl.createEl("input", {
 			cls: "glint-input",
-			attr: { type: "text", readonly: "", "aria-label": "Publish URL" },
+			attr: { type: "text", readonly: "", "aria-label": "Site link" },
 		});
 		input.value = url;
+		modal.modalEl.addClass("glint-link-modal");
+		const footer = modal.contentEl.createDiv({ cls: "glint-dialog-footer" });
+		createButton(footer, "Copy", { cta: true }).onclick = () => void copyText(url, "Link copied.");
 		modal.open();
 		input.focus();
 		input.select();
@@ -331,9 +334,9 @@ export default class GlintPublishPlugin extends Plugin {
 		const modal = new ConfirmationModal(this.app);
 		modal
 			.addClass("glint-confirm-modal")
-			.setTitle("Use live version")
+			.setTitle("Use live version?")
 			.setContent(
-				`Replace the local copy of ${item.path} with the version currently live on GitHub? This overwrites your local file and cannot be undone from this dialog.`,
+				`This replaces ${item.path} in your vault with the version on your site. You cannot undo it here.`,
 			);
 		modal.addButton((button) =>
 			button
@@ -474,13 +477,13 @@ export default class GlintPublishPlugin extends Plugin {
 				if (this.isSiteConfigured) {
 					menu.addItem((item) =>
 						item
-							.setTitle("Open live site")
+							.setTitle("Open site")
 							.setIcon("globe")
 							.onClick(() => this.openLiveSite(file.path)),
 					);
 					menu.addItem((item) =>
 						item
-							.setTitle("Show publish URL")
+							.setTitle("Show site link")
 							.setIcon("copy")
 							.onClick(() => this.showPublishUrl(this.publishUrlFor(file.path))),
 					);
@@ -502,7 +505,7 @@ export default class GlintPublishPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: "publish-current-file",
-			name: "Publish current file",
+			name: "Publish this file",
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				const available = Boolean(file && isNotePath(file.path));
@@ -512,12 +515,12 @@ export default class GlintPublishPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: "open-live-site",
-			name: "Open live site",
+			name: "Open site",
 			callback: () => this.openLiveSite(),
 		});
 		this.addCommand({
 			id: "open-compare",
-			name: "Compare current file with live",
+			name: "Compare this file with live version",
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				const available = Boolean(file && this.isSiteConfigured && this.isLoggedIn);
@@ -529,7 +532,7 @@ export default class GlintPublishPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: "copy-publish-url",
-			name: "Show publish URL of current file",
+			name: "Show site link of this file",
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				const available = Boolean(file && this.isSiteConfigured);
@@ -539,7 +542,7 @@ export default class GlintPublishPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: "open-filters",
-			name: "Edit publish filters",
+			name: "Choose folders",
 			callback: () => this.openFilterModal(),
 		});
 		this.addCommand({

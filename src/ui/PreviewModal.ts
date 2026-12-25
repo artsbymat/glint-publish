@@ -296,7 +296,7 @@ export class PreviewModal extends PublishScreen {
 				void this.plugin.confirmUseLiveVersion(item);
 			};
 		}
-		if (liveUrl) createButton(footer, "Open live site").onclick = () => openExternal(liveUrl);
+		if (liveUrl) createButton(footer, "Open site", { icon: "external-link" }).onclick = () => openExternal(liveUrl);
 		if (hasLocal) {
 			createButton(footer, "Open file").onclick = () => {
 				void this.app.workspace.openLinkText(item.path, "", Boolean(this.view));

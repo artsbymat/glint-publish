@@ -2,13 +2,16 @@ import { PublishScreen } from "./PublishView";
 import { App, TFolder, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { normalizeFolder } from "../settings";
-import { isDotPath } from "../utils/paths";
-import { createButton } from "./kit";
+import { isDotPath, isInFolder } from "../utils/paths";
+import { checkboxButton, createButton } from "./kit";
+
+const MAX_MATCHES = 200;
 
 type FilterTab = "included" | "excluded";
 
 export class FilterModal extends PublishScreen {
 	private search = "";
+	private readonly expanded = new Set<string>();
 	private included: string[];
 	private excluded: string[];
 
@@ -22,13 +25,18 @@ export class FilterModal extends PublishScreen {
 		super(app);
 		this.included = [...plugin.settings.filters.included];
 		this.excluded = [...plugin.settings.filters.excluded];
+		for (const folder of [...this.included, ...this.excluded]) this.expandParents(folder);
+	}
+
+	private expandParents(folder: string): void {
+		for (let at = folder.lastIndexOf("/"); at > 0; at = folder.lastIndexOf("/", at - 1)) this.expanded.add(folder.slice(0, at));
 	}
 
 	get isOverlay(): boolean { return true; }
 
 	onOpen(): void {
 		this.modalEl.addClass("glint-filter-modal");
-		this.titleEl.setText("Publish filters");
+		this.titleEl.setText("Folders");
 		this.render();
 	}
 
@@ -36,35 +44,18 @@ export class FilterModal extends PublishScreen {
 		this.contentEl.empty();
 	}
 
-	private folders(): string[] {
-		const { vault } = this.app;
-		const folders: string[] = [];
-		const stack = [vault.getRoot()];
-		while (stack.length > 0) {
-			const parent = stack.pop();
-			for (const child of parent?.children ?? []) {
-				if (!(child instanceof TFolder) || child.path === vault.configDir || isDotPath(child.path)) continue;
-				folders.push(normalizeFolder(child.path));
-				stack.push(child);
-			}
-		}
-		return folders.sort((a, b) => a.localeCompare(b));
+	private subfolders(parent: TFolder): TFolder[] {
+		return parent.children
+			.filter((child): child is TFolder => child instanceof TFolder && child.path !== this.app.vault.configDir && !isDotPath(child.path))
+			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	private render(): void {
 		const el = this.contentEl;
 		el.empty();
-		el.createEl("p", {
-			cls: "glint-muted",
-			text: "Drafts, publish: false and excluded folders take priority. Included folders and publish: true select new notes by default.",
-		});
-		if (this.ignored.length) el.createEl("p", {
-			cls: "glint-muted", text: "Glint build ignores: " + this.ignored.join(", "),
-		});
 		const tabs = el.createDiv({ cls: "glint-tabs", attr: { role: "tablist" } });
 		for (const value of ["included", "excluded"] as FilterTab[]) {
-			const label = value === "included" ? "Included folders" : "Excluded folders";
-			const button = createButton(tabs, label, { cls: "glint-tab", cta: this.tab === value });
+			const button = createButton(tabs, value === "included" ? "Included" : "Excluded", { cls: "glint-tab", cta: this.tab === value });
 			button.setAttribute("role", "tab");
 			button.setAttribute("aria-selected", String(this.tab === value));
 			button.addEventListener("click", () => {
@@ -72,9 +63,16 @@ export class FilterModal extends PublishScreen {
 				this.render();
 			});
 		}
+		el.createEl("p", {
+			cls: "glint-muted glint-folder-hint",
+			text: this.tab === "included"
+				? "New notes here are selected for you. Drafts and notes with publish: false are not."
+				: "Files here are left out, even with publish: true." +
+					(this.ignored.length ? ` Your site also leaves out: ${this.ignored.join(", ")}.` : ""),
+		});
 		const search = el.createEl("input", {
 			cls: "glint-input",
-			attr: { type: "search", placeholder: "Search vault folders…", "aria-label": "Search vault folders" },
+			attr: { type: "search", placeholder: "Search folders…", "aria-label": "Search folders" },
 		});
 		search.value = this.search;
 		search.addEventListener("input", () => {
@@ -86,10 +84,8 @@ export class FilterModal extends PublishScreen {
 		this.renderList(list);
 
 		const footer = el.createDiv({ cls: "glint-dialog-footer" });
-		const cancel = createButton(footer, "Cancel");
-		cancel.addEventListener("click", () => this.close());
-		const save = createButton(footer, "Save filters", { cta: true });
-		save.addEventListener("click", () => {
+		createButton(footer, "Cancel").onclick = () => this.close();
+		createButton(footer, "Save", { cta: true }).onclick = () => {
 			const previous = this.plugin.settings.filters;
 			const excluded = sortUnique(this.excluded);
 			this.plugin.settings.filters = {
@@ -102,49 +98,92 @@ export class FilterModal extends PublishScreen {
 			void this.plugin.saveSettings();
 			this.onSave?.();
 			this.close();
-		});
+		};
+	}
+
+	/** Paths to show for the current search with their parents, or null to show every folder. */
+	private matches(): { paths: Set<string>; more: boolean } | null {
+		const query = this.search.trim().toLowerCase();
+		if (!query) return null;
+		const paths = new Set<string>();
+		let count = 0;
+		const stack = [this.app.vault.getRoot()];
+		for (let parent = stack.pop(); parent; parent = stack.pop()) {
+			for (const child of this.subfolders(parent)) {
+				stack.push(child);
+				if (!child.path.toLowerCase().includes(query)) continue;
+				if (++count > MAX_MATCHES) return { paths, more: true };
+				for (let folder: TFolder | null = child; folder && !folder.isRoot(); folder = folder.parent) paths.add(folder.path);
+			}
+		}
+		return { paths, more: false };
 	}
 
 	private renderList(list: HTMLElement): void {
+		const scroll = list.scrollTop;
 		list.empty();
+		const matches = this.matches();
+		this.renderFolders(list, list, this.app.vault.getRoot(), 0, matches?.paths ?? null);
+		if (!list.childElementCount) list.createEl("p", { cls: "glint-muted glint-folder-empty", text: "No matching folders." });
+		if (matches?.more) list.createEl("p", { cls: "glint-muted glint-folder-empty", text: "Keep typing to see more folders." });
+		list.scrollTop = scroll;
+	}
+
+	private renderFolders(list: HTMLElement, parent: HTMLElement, root: TFolder, depth: number, matches: Set<string> | null): void {
 		const active = this.tab === "included" ? this.included : this.excluded;
-		const other = this.tab === "included" ? this.excluded : this.included;
-		const query = this.search.trim().toLowerCase();
-		const folders = this.folders().filter((folder) => !query || folder.toLowerCase().includes(query));
-		if (folders.length === 0) {
-			list.createEl("p", { cls: "glint-muted", text: "No matching folders." });
-			return;
-		}
-		for (const folder of folders) {
-			const row = list.createDiv({ cls: "glint-folder-row" });
-			const checkbox = row.createEl("input", {
-				attr: { type: "checkbox", "aria-label": `Toggle ${folder}` },
-			});
-			const selected = active.includes(folder);
-			checkbox.checked = selected;
-			checkbox.disabled = other.includes(folder);
-			checkbox.addEventListener("change", () => {
-				if (checkbox.checked) {
-					if (!active.includes(folder)) active.push(folder);
-				} else {
-					const index = active.indexOf(folder);
-					if (index >= 0) active.splice(index, 1);
-				}
+		for (const folder of this.subfolders(root)) {
+			if (matches && !matches.has(folder.path)) continue;
+			const path = normalizeFolder(folder.path);
+			const children = this.subfolders(folder);
+			const open = matches ? children.some(child => matches.has(child.path)) : this.expanded.has(path);
+			const selected = active.includes(path);
+			// A folder also covers everything inside it.
+			const inherited = active.some(value => value !== path && isInFolder(path, value));
+			const blocked = this.tab === "included" ? this.excluded.some(value => isInFolder(path, value)) : this.included.includes(path);
+			const partial = !selected && !inherited && active.some(value => isInFolder(value, path));
+
+			const row = parent.createDiv({ cls: "glint-folder-row glint-tree-row" });
+			row.style.setProperty("--glint-row-indent", `${depth * 16}px`);
+			const caret = row.createSpan({ cls: "glint-tree-caret" });
+			setIcon(caret, open ? "chevron-down" : "chevron-right");
+			setIcon(row.createSpan({ cls: "glint-folder-label" }), "folder");
+			row.createSpan({ cls: "glint-row-name", text: folder.name });
+			if (blocked) row.createSpan({ cls: "glint-folder-count", text: this.tab === "included" ? "Excluded" : "Included" });
+
+			const refocus = (selector: string): void => {
 				this.renderList(list);
+				list.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]${selector}`)?.focus();
+			};
+			const checkbox = checkboxButton(row, selected || inherited, partial, `Select ${path}`, (next) => {
+				if (next) active.push(path);
+				else active.splice(active.indexOf(path), 1);
+				refocus(" > .glint-checkbox");
 			});
-			const name = row.createSpan({ cls: "glint-folder-name", text: folder });
-			if (other.includes(folder)) {
-				name.createSpan({
-					cls: "glint-folder-note",
-					text: this.tab === "included" ? " (excluded)" : " (included)",
-				});
-			} else if (selected) {
-				row.createSpan({
-					cls: `glint-badge glint-badge-${this.tab === "included" ? "new" : "deleted"}`,
-					text: this.tab === "included" ? "Included" : "Excluded",
-				});
+			checkbox.disabled = blocked || inherited;
+			row.dataset.path = path;
+
+			if (!children.length) {
+				caret.addClass("is-empty");
+				row.addEventListener("click", () => checkbox.click());
+				continue;
 			}
-			setIcon(row.createSpan({ cls: "glint-folder-icon" }), "folder");
+			row.setAttrs({ role: "button", tabindex: "0", "aria-expanded": String(open) });
+			const toggle = (): void => {
+				if (matches) return;
+				if (open) this.expanded.delete(path);
+				else this.expanded.add(path);
+				refocus("");
+			};
+			row.addEventListener("click", toggle);
+			row.addEventListener("keydown", (event) => {
+				if (event.target !== row || (event.key !== "Enter" && event.key !== " ")) return;
+				event.preventDefault();
+				toggle();
+			});
+			if (!open) continue;
+			const branch = parent.createDiv({ cls: "glint-tree-branch" });
+			branch.style.setProperty("--glint-row-indent", `${depth * 16}px`);
+			this.renderFolders(list, branch, folder, depth + 1, matches);
 		}
 	}
 }

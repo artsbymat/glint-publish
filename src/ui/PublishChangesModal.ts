@@ -308,7 +308,7 @@ export class PublishChangesModal extends PublishScreen {
 		const item = findItem(this.budget, path);
 		this.selection = new PublishSelection();
 		if (!item || item.resolved === "excluded" || item.bucket === "deleted") {
-			new Notice("This file is unavailable for publishing. Check its frontmatter and folder filters.");
+			new Notice("This file is unavailable for publishing. Check its properties and your excluded folders.");
 			return false;
 		}
 		if (item.bucket === "unchanged") {
@@ -511,13 +511,13 @@ export class PublishChangesModal extends PublishScreen {
 				const action = (label: string, icon: string, run: () => void) =>
 					menu.addItem(entry => entry.setTitle(label).setIcon(icon).onClick(run));
 				action("Add linked files", "link", linked);
-				action("Publish filters", "sliders-horizontal", filters);
+				action("Folders", "sliders-horizontal", filters);
 				action("Settings", "settings", settings);
 				action("Refresh", "refresh-cw", () => this.refresh());
 				menu.showAtMouseEvent(event);
 			};
 		} else {
-			createIconButton(headerButtons, "sliders-horizontal", "Manage publish filters").onclick = filters;
+			createIconButton(headerButtons, "sliders-horizontal", "Folders").onclick = filters;
 			createIconButton(headerButtons, "settings", "Site settings").onclick = settings;
 			createButton(toolbar, "Add linked files", { icon: "link" }).onclick = linked;
 		}
@@ -1026,13 +1026,13 @@ export class PublishChangesModal extends PublishScreen {
 		if (liveUrl) {
 			menu.addItem((entry) =>
 				entry
-					.setTitle("Open live site")
+					.setTitle("Open site")
 					.setIcon("globe")
 					.onClick(() => openExternal(liveUrl)),
 			);
 			menu.addItem((entry) =>
 				entry
-					.setTitle("Show publish URL")
+					.setTitle("Show site link")
 					.setIcon("copy")
 					.onClick(() => this.plugin.showPublishUrl(liveUrl)),
 			);
@@ -1104,7 +1104,7 @@ export class PublishChangesModal extends PublishScreen {
 		this.render();
 		try {
 			if (this.plugin.reviewCacheKey() !== key) {
-				throw new ReviewConflict("The publish destination or filters changed. Review the latest changes.");
+				throw new ReviewConflict("The site or folders changed. Review the latest changes.");
 			}
 			const branch = await this.plugin.api.getBranch(repo.owner, repo.name, repo.branch);
 			if (branch.commit.sha !== remote.baseCommitSha) {
@@ -1295,14 +1295,14 @@ export class PublishChangesModal extends PublishScreen {
 			createButton(footer, "View log").onclick = () => new DebugLogModal(this.app, this.plugin).open();
 		}
 		if (this.phase === "build" && this.buildState?.run) {
-			createButton(footer, "View on GitHub").onclick = () => openExternal(runUrl);
+			createButton(footer, "View on GitHub", { icon: "external-link" }).onclick = () => openExternal(runUrl);
 		}
 		const site = this.plugin.getSiteUrl();
-		if (this.phase === "done" && site) createButton(footer, "Open site").onclick = () => openExternal(site);
+		if (this.phase === "done" && site) createButton(footer, "Open site", { icon: "external-link" }).onclick = () => openExternal(site);
 		createButton(footer, this.phase === "done" ? "Done" : "Close", { cta: !failed }).onclick = () => this.close();
 		if (!failed) return;
 		if (this.buildStopped) {
-			createButton(footer, "View on GitHub", { cta: true }).onclick = () => openExternal(runUrl);
+			createButton(footer, "View on GitHub", { cta: true, icon: "external-link" }).onclick = () => openExternal(runUrl);
 		} else if (this.needsSetup) {
 			createButton(footer, "Open setup", { cta: true }).onclick = () => {
 				this.close();

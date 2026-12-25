@@ -1,6 +1,6 @@
-import { App, Modal, Notice, Platform, apiVersion } from "obsidian";
+import { App, Modal, Platform, apiVersion } from "obsidian";
 import type GlintPublishPlugin from "../main";
-import { createButton } from "./kit";
+import { copyText, createButton } from "./kit";
 
 export class DebugLogModal extends Modal {
 	constructor(app: App, private readonly plugin: GlintPublishPlugin) {
@@ -17,14 +17,9 @@ export class DebugLogModal extends Modal {
 		});
 		const text = `${environment(this.plugin.manifest.version)}\n\n${this.plugin.log.text()}`;
 		el.createEl("pre", { cls: "glint-log-text", text, attr: { tabindex: "0" } });
-		const footer = el.createDiv({ cls: "glint-publish-footer" });
+		const footer = el.createDiv({ cls: "glint-dialog-footer" });
 		createButton(footer, "Close").onclick = () => this.close();
-		createButton(footer, "Copy log", { cta: true }).onclick = () => {
-			navigator.clipboard.writeText(text).then(
-				() => new Notice("Log copied."),
-				() => new Notice("Could not copy. Select the text and copy it manually."),
-			);
-		};
+		createButton(footer, "Copy log", { cta: true }).onclick = () => void copyText(text, "Log copied.");
 	}
 
 	onClose(): void {

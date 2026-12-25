@@ -85,6 +85,10 @@ export class OnboardingModal extends Modal {
 		return this.useSubpath || !this.rootName ? this.subpathName.trim() : this.rootName;
 	}
 
+	private get action(): string {
+		return this.mode === "create" ? "Create site" : "Connect site";
+	}
+
 	private get address(): string {
 		if (this.config?.exists && this.config.baseUrl) return this.config.baseUrl;
 		if (this.customAddress.trim()) return this.customAddress.trim();
@@ -324,7 +328,7 @@ export class OnboardingModal extends Modal {
 		}
 		this.renderAccount(el);
 		const footer = this.renderFooter(el);
-		const primary = createButton(footer, this.mode === "create" ? "Create site" : "Connect site", { cta: true });
+		const primary = createButton(footer, this.action, { cta: true });
 		primary.onclick = () => void this.runSetup();
 		this.refreshPrimary = () => { primary.disabled = !this.canCreate(); };
 		this.refreshPrimary();
@@ -455,7 +459,7 @@ export class OnboardingModal extends Modal {
 			const branch = this.renderText(more, "Branch", this.branch, value => { this.branch = value.trim(); });
 			branch.onchange = () => void this.loadConfig();
 		}
-		this.renderText(more, "Notes folder on GitHub", this.contentFolder, value => { this.contentFolder = normalizeFolder(value); });
+		this.renderText(more, "Notes folder", this.contentFolder, value => { this.contentFolder = normalizeFolder(value); });
 		if (!this.config?.exists) {
 			this.renderText(more, "Your own domain", this.customAddress, value => { this.customAddress = value; }, "example.com");
 		}
@@ -593,7 +597,7 @@ export class OnboardingModal extends Modal {
 	}
 
 	private renderFooter(el: HTMLElement): HTMLElement {
-		return el.createDiv({ cls: "glint-wizard-footer" });
+		return el.createDiv({ cls: "glint-dialog-footer" });
 	}
 
 	private async runSetup(): Promise<void> {
@@ -612,7 +616,7 @@ export class OnboardingModal extends Modal {
 			const path = homeStatus(this.plugin).path || this.chosenHome;
 			let homepage: Awaited<ReturnType<typeof initialHome>>;
 			try {
-				homepage = await initialHome(this.plugin, path, this.excluded, this.contentFolder);
+				homepage = await initialHome(this.plugin, path, this.excluded, this.contentFolder, this.action);
 			} catch (error) {
 				this.step = "site";
 				throw error;
@@ -637,7 +641,7 @@ export class OnboardingModal extends Modal {
 			if (!repo) throw new Error("Choose a repository first.");
 			const result = await this.plugin.onboarding.setup({
 				homepage,
-				confirmReplacement: message => confirmHome(this.app, message, "Replace files on GitHub?"),
+				confirmReplacement: message => confirmHome(this.app, message, "Replace files on GitHub"),
 				repo,
 				branch: this.branch,
 				contentFolder: this.contentFolder,

@@ -19,7 +19,6 @@
 
 .glint-callout-icon svg,
 .glint-file-icon svg,
-.glint-folder-icon svg,
 .glint-setup-icon svg,
 .glint-empty-icon svg {
 	width: var(--glint-icon);
@@ -426,7 +425,7 @@
 
 .glint-publish-footer,
 .glint-dialog-footer,
-.glint-wizard-footer {
+.glint-review-footer {
 	display: flex;
 	align-items: center;
 	gap: var(--size-4-2, 8px);
@@ -435,9 +434,9 @@
 	border-top: 1px solid var(--background-modifier-border);
 }
 
-.glint-footer-note {
-	margin-right: auto;
-	font-size: var(--font-ui-smaller);
+.glint-dialog-footer,
+.glint-scroll-status > .glint-publish-footer {
+	justify-content: flex-end;
 }
 
 .glint-selected-toggle {
@@ -583,15 +582,6 @@
 	overflow: hidden;
 }
 
-.glint-review-footer {
-	display: flex;
-	align-items: center;
-	gap: var(--size-4-2, 8px);
-	flex: 0 0 auto;
-	padding-top: var(--size-4-2, 8px);
-	border-top: 1px solid var(--background-modifier-border);
-}
-
 .glint-diff-line {
 	display: flex;
 	align-items: baseline;
@@ -675,39 +665,51 @@
 .glint-folder-picker {
 	display: flex;
 	flex-direction: column;
-	max-height: 320px;
+	height: 320px;
 	overflow-y: auto;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--glint-radius);
 }
 
-.glint-folder-picker .glint-folder-row {
-	display: flex;
-	align-items: center;
-	gap: var(--size-4-2, 8px);
-	padding: var(--size-2-2, 4px) var(--size-4-3, 12px);
+.glint-folder-picker .glint-tree-row {
+	flex: none;
+	padding-left: min(var(--glint-row-indent, 0px), var(--glint-max-indent, 100vw));
+	padding-right: var(--size-4-2, 8px);
 }
 
-.glint-folder-picker .glint-folder-row:hover {
-	background: var(--background-modifier-hover);
+.glint-folder-picker .glint-tree-branch {
+	flex: none;
 }
 
-.glint-folder-name {
+.glint-folder-picker .glint-tree-branch::before {
+	left: calc(min(var(--glint-row-indent, 0px), var(--glint-max-indent, 100vw)) + var(--icon-size, 18px) / 2);
+}
+
+.glint-folder-picker .glint-row-name {
 	flex: 1 1 auto;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+}
+
+.glint-folder-picker .glint-tree-caret.is-empty {
+	visibility: hidden;
+}
+
+:where(.glint-folder-picker) .glint-checkbox:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.glint-folder-hint {
+	margin: 0;
 	font-size: var(--font-ui-small);
 }
 
-.glint-folder-note {
-	color: var(--text-faint);
+.glint-folder-empty {
+	margin: var(--size-4-2, 8px) 0;
+	font-size: var(--font-ui-small);
 }
 
-.glint-folder-icon {
-	display: inline-flex;
-	color: var(--text-muted);
+.glint-link-modal .glint-input {
+	width: 100%;
+	margin-bottom: var(--size-4-3, 12px);
 }
 
 .glint-device-code-value {
@@ -844,7 +846,8 @@
 	}
 
 	:where(.glint-review-footer) .glint-button,
-	:where(.glint-publish-footer) .glint-button {
+	:where(.glint-publish-footer) .glint-button,
+	:where(.glint-dialog-footer) .glint-button {
 		flex: 1 1 auto;
 	}
 
@@ -911,11 +914,6 @@
 	.glint-row-name,
 	.glint-row-path,
 	.glint-row-reason,
-	.glint-folder-name {
-		max-width: 100%;
-		white-space: normal;
-	}
-
 	.glint-row-actions {
 		justify-content: flex-end;
 	}
@@ -969,10 +967,6 @@
 	.glint-publish-target .glint-muted {
 		display: block;
 		font-size: var(--font-ui-smaller);
-	}
-
-	.glint-publish-target .glint-repo-separator {
-		display: none;
 	}
 
 	.glint-header-actions {
@@ -1043,8 +1037,7 @@
 		padding-bottom: var(--size-2-2, 4px);
 	}
 
-	.glint-folder-picker .glint-folder-row,
-	.glint-folder-picker .glint-checkbox {
+	.glint-folder-picker .glint-folder-row {
 		min-height: 44px;
 	}
 
@@ -1054,15 +1047,6 @@
 
 	.glint-publish-footer,
 	.glint-dialog-footer,
-	.glint-wizard-footer,
-	.glint-review-footer {
-		flex-wrap: wrap;
-	}
-
-	.glint-footer-note {
-		flex: 1 1 100%;
-	}
-
 	.glint-publish-modal .glint-search {
 		min-height: 44px;
 		padding: 4px 8px;
@@ -1086,10 +1070,6 @@
 	}
 
 	.glint-onboarding-modal .glint-field,
-	.glint-wizard-footer {
-		gap: var(--size-4-2, 8px);
-	}
-
 	.glint-onboarding-modal .glint-input {
 		box-sizing: border-box;
 		min-height: 44px;
@@ -1276,11 +1256,6 @@
 
 .glint-publish-screen .glint-review-footer .glint-button {
 	width: 100%;
-}
-
-.glint-scroll-status > .glint-publish-footer,
-.glint-log-modal .glint-publish-footer {
-	justify-content: flex-end;
 }
 
 .glint-publish-screen .glint-publish-footer {
@@ -1789,6 +1764,3 @@
 	margin-top: var(--size-4-3, 12px);
 }
 
-.glint-onboarding-modal .glint-wizard-footer {
-	justify-content: flex-end;
-}

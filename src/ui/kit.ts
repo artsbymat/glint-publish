@@ -46,6 +46,15 @@ export function externalLink(parent: HTMLElement, label: string, href: string): 
 	return anchor;
 }
 
+export async function copyText(text: string, done: string): Promise<void> {
+	try {
+		await navigator.clipboard.writeText(text);
+		new Notice(done);
+	} catch {
+		new Notice("Could not copy. Select the text and copy it manually.");
+	}
+}
+
 export function openExternal(href: string): void {
 	window.open(href, "_blank");
 	// The browser can open behind Obsidian, so confirm the click here.

@@ -11,7 +11,7 @@ export function homepageChanges(budget: DiffBudget, pending: readonly string[] =
 	});
 	const issue = conflict ? "Resolve conflicting homepages in Settings first."
 		: !target || target.bucket === "deleted" || target.resolved === "excluded"
-			? "Homepage unavailable. Check Start here and publish filters before changing the live homepage." : "";
+			? "Homepage unavailable. Check the homepage and folders in Settings before you publish." : "";
 	return {
 		paths,
 		issue,

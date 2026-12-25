@@ -32,10 +32,10 @@ export function chooseHome(plugin: GlintPublishPlugin, excluded: string[], pick:
 	picker.open();
 }
 
-export function confirmHome(app: App, message: string, title = "Confirm homepage changes"): Promise<boolean> {
+export function confirmHome(app: App, message: string, action: string): Promise<boolean> {
 	return new Promise(resolve => {
-		const modal = new ConfirmationModal(app).setTitle(title).setContent(message);
-		modal.addButton(button => button.setButtonText("Confirm").setCta().onClick(() => resolve(true)));
+		const modal = new ConfirmationModal(app).setTitle(action + "?").setContent(message);
+		modal.addButton(button => button.setButtonText(action).setCta().onClick(() => resolve(true)));
 		modal.addCancelButton();
 		const close = modal.onClose.bind(modal);
 		modal.onClose = () => { close(); resolve(false); };
@@ -67,7 +67,7 @@ export async function prepareHome(plugin: GlintPublishPlugin, path: string, excl
 	return { path, text, before, current, previous, note, save };
 }
 
-export async function initialHome(plugin: GlintPublishPlugin, path: string, excluded: string[], folder: string) {
+export async function initialHome(plugin: GlintPublishPlugin, path: string, excluded: string[], folder: string, action: string) {
 	const status = homeStatus(plugin);
 	if (status.conflict || (status.path && status.path !== path)) throw new Error(status.warning || "Review the current homepage.");
 	const home = await prepareHome(plugin, path, excluded);
@@ -83,7 +83,7 @@ export async function initialHome(plugin: GlintPublishPlugin, path: string, excl
 	if (attachments.length) changes.push(path, ...attachments.map(item => item.repoPath.slice(folder.length + 1)));
 	if (home.text !== home.before) changes.push(`The note gets permalink: /index, so it opens first.` +
 		(home.current ? ` This replaces ${String(home.current)}.` : ""));
-	if (!await confirmHome(plugin.app, changes.join("\n"), "Create your site?")) return null;
+	if (!await confirmHome(plugin.app, changes.join("\n"), action)) return null;
 	return { ...home, attachments };
 }
 
@@ -101,7 +101,7 @@ export async function changeHome(plugin: GlintPublishPlugin, path: string, refre
 		if (home.current) changes.push("Replace " + String(home.current) + ".");
 		if (old) changes.push(`${old.previous ? "Restore " + old.previous : "Remove permalink"} in ${old.path}.`);
 		changes.push("Publish these changes later from Publish changes.");
-		if (!await confirmHome(plugin.app, changes.join("\n"))) return;
+		if (!await confirmHome(plugin.app, changes.join("\n"), "Change homepage")) return;
 		await home.save(home.before, home.text);
 		try {
 			if (old && restored !== undefined) await old.save(old.before, restored);

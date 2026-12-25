@@ -45,17 +45,17 @@ Open **Publish changes** to compare the repository branch with your vault.
 - **Missing or excluded locally** and **Live files** list files you can remove from the site. Choose **Remove from site** in the file menu, then review the removal. Local files stay in the vault.
 - **Add linked files** follows links to eligible notes, canvases, bases, and media. Automatically selected media follow the notes that reference them.
 - The **selected** count at the bottom shows only the selected files. Choose it again to show every file. Selecting more than 100 files at once asks for confirmation.
-- **Publish current file** starts the review with that file and its eligible attachments selected. Go back to selection to adjust the list.
+- **Publish this file** starts the review with that file and its eligible attachments selected. Go back to selection to adjust the list.
 
-Saving filters retains eligible manual selections for the same destination. A file that becomes excluded will never be selected for removal automatically.
+Saving folders retains eligible manual selections for the same destination. A file that becomes excluded will never be selected for removal automatically.
 
-**Review and publish** shows the site address and each planned update or removal. The repository, branch and content folder are in **Settings → Glint Publish → Advanced**. Select a file to preview it, then use **Previous** and **Next** to check the rest. The confirmation button shows how many files will be published or removed. The plugin validates the bytes it uploads against the reviewed files and pushes one commit. If the selected local content or the remote branch changes, the plugin reloads the comparison and asks you to confirm again.
+**Review and publish** shows the site address and each planned update or removal. The repository, branch and notes folder are in **Settings → Glint Publish → Advanced**. Select a file to preview it, then use **Previous** and **Next** to check the rest. The confirmation button shows how many files will be published or removed. The plugin validates the bytes it uploads against the reviewed files and pushes one commit. If the selected local content or the remote branch changes, the plugin reloads the comparison and asks you to confirm again.
 
 The dialog shows each step: upload, save to GitHub, and the site update. If the site update fails, choose **View on GitHub** to diagnose or rerun the workflow. You can close the dialog while the status bar follows the deploy.
 
 ### Per-file actions
 
-Row menus and the file menu provide **Open file**, **Open live site**, **Show publish URL**, **Compare with live**, and **Use live version**. Selecting a file name opens the same preview on desktop and mobile: rendered notes, source text, a line diff against the live version, or both images. **Use live version** overwrites the local file after confirmation and cannot be undone from the dialog.
+Row menus and the file menu provide **Open file**, **Open site**, **Show site link**, **Compare with live version**, and **Use live version**. Selecting a file name opens the same preview on desktop and mobile: rendered notes, source text, a line diff against the live version, or both images. **Use live version** overwrites the local file after confirmation and cannot be undone from the dialog.
 
 ## Selection rules
 
@@ -65,10 +65,10 @@ Selection uses this precedence:
 2. Frontmatter `publish: true` or an included folder opts a file in.
 3. Other new notes start unchecked. Changes to already published notes start checked.
 
-Configure included and excluded folders in **Settings → Glint Publish** or from the review dialog. Filters are stored locally for the vault. Dotfiles, the Obsidian configuration folder, and the trash are ignored. Glint’s `ignorePatterns` control the separate build step. The plugin can copy plain paths from that list to its own excluded folders.
+Configure included and excluded folders in **Settings → Glint Publish** or with **Folders** in Publish changes. Choosing a folder covers everything inside it. Both lists are stored locally for the vault. Dotfiles, the Obsidian configuration folder, and the trash are ignored. Glint’s `ignorePatterns` control the separate build step. The plugin can copy plain paths from that list to its own excluded folders.
 
 
-Glint still handles `unlisted`, `password`, and `stealth` frontmatter during the build. Start here edits only the homepage permalink. During setup this edit is saved locally after the GitHub commit succeeds.
+Glint still handles `unlisted`, `password`, and `stealth` frontmatter during the build. Choosing a homepage edits only its permalink. During setup this edit is saved locally after the GitHub commit succeeds.
 
 If an existing repository enables the `explicit-publish` plugin, Glint hides notes without `publish: true`. Setup offers to turn that plugin off. Otherwise, keep both mechanisms in mind when selecting notes.
 
@@ -87,11 +87,11 @@ Open **Settings → Glint Publish → Appearance**. Create or edit the files her
 3. Save locally. In **Publish changes → Site customization**, select each new or changed file explicitly. Check the destination and any replacement in **Review and publish**. These files share the same commit as the selected notes.
 4. To remove a customization, use **Remove from site** under **Live files** or **Missing or excluded locally** and confirm in review. The vault copy stays local. To revert an edited live file, remove the local copy first or restore its previous contents.
 
-The three root names are reserved. If the repository already has an ordinary attachment with one of these names directly inside its content folder, move it before using this feature. Files in nested vault folders retain their normal attachment behavior. Existing project styles and scripts with different names stay in place.
+The three root names are reserved. If the repository already has an ordinary attachment with one of these names directly inside its notes folder, move it before using this feature. Files in nested vault folders retain their normal attachment behavior. Existing project styles and scripts with different names stay in place.
 
 ## Site settings
 
-`glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. The site address, branch and content folder are under **Advanced**; branch and content folder stay local to the vault. Use **Homepage → Change** to switch homepages locally. Move or rename a root `index.md` first. Review the old and new notes together in **Publish changes**. If the replacement homepage is missing or excluded, restore it or adjust filters first. For an old homepage that is missing locally, choose **Remove from site** explicitly.
+`glint.config.yaml` in the repository owns `pageTitle` and `baseUrl`. **Settings → Glint Publish** loads the current values and commits only that file when you save them. The site address, branch and notes folder are under **Advanced**; branch and notes folder stay local to the vault. Use **Homepage → Change** to switch homepages locally. Move or rename a root `index.md` first. Review the old and new notes together in **Publish changes**. If the replacement homepage is missing or excluded, restore it or adjust filters first. For an old homepage that is missing locally, choose **Remove from site** explicitly.
 
 
 Open **Site features** to turn search, graph, Excalidraw, Canvas, Bases, math and other parts of the site on or off. **Save** commits all changes together and starts one build. Only the enabled state changes in `glint.config.yaml`; layout, options and comments stay as written. Excalidraw needs Glint v0.1.11 or later. Page types, privacy plugins such as `encrypted-pages`, and comments are not listed, because switching them can break or expose pages or needs more configuration. Edit those in the repository.
@@ -113,7 +113,7 @@ GitHub Pages serves the deployed artifact. The plugin does not run a local previ
 
 - The plugin talks only to `api.github.com` and GitHub's OAuth endpoints.
 - When you review publishing changes, Glint Publish lists vault paths locally to find notes and linked attachments and compare them with the site. It uploads only the content you approve. The folder picker lists folders locally.
-- Device codes and publish URLs are displayed as selectable text for manual copying.
+- Device codes and site links are selectable, and are copied only when you choose a copy button.
 - Tokens are read and written through Obsidian SecretStorage. Logging out clears them.
 - The GitHub App requests `actions: read`, `contents: write`, `metadata: read`, `pages: write`, `repository_creation: write`, and `workflows: write`.
 - **View log** on a failed publish and the **Show debug log** command open a short record of plugin steps (sign-in, setup, settings and publishing), file counts and sizes, the failed build step, error types and GitHub status codes. It leaves out file names, note content, repository and account details. The log stays in memory until Obsidian closes and is never sent automatically; you copy it yourself.

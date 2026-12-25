@@ -32,7 +32,7 @@ export async function fetchRemoteContent(
 	customization = false,
 ): Promise<RemoteContent> {
 	if (customization && [...assets.values()].some(path => toVaultPath(contentFolder, path) !== null)) {
-		throw new RemoteTreeError("Choose a content folder outside the site customization paths.");
+		throw new RemoteTreeError("Choose a notes folder outside the site customization paths.");
 	}
 	const ref = await api.getBranch(owner, repo, branch);
 	const baseCommitSha = ref.commit.sha;
