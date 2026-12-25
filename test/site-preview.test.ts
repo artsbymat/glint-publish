@@ -1,10 +1,16 @@
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { Platform } from "obsidian";
+import { describe, expect, it, vi } from "vitest";
 import { buildPreviewConfig, readConfigValues } from "../src/site/GlintProject";
-import { archiveName, installedVersions, removePrograms, verifyArchive } from "../src/site/LocalGlint";
+
+// Obsidian provides require() on desktop, where this module may load.
+vi.stubGlobal("require", createRequire(import.meta.url));
+Object.assign(Platform, { isDesktop: true });
+const { archiveName, installedVersions, removePrograms, verifyArchive } = await import("../src/site/LocalGlint");
 
 describe("site preview", () => {
 	it("picks the release file for this computer", () => {
@@ -26,6 +32,16 @@ describe("site preview", () => {
 		expect(() => verifyArchive("glint.zip", new Uint8Array([1]), `${sha}  glint.zip\n`)).toThrow("safety check");
 		expect(() => verifyArchive("glint.zip", bytes, `${sha}  other.zip\n`)).toThrow("safety check");
 		expect(() => verifyArchive("glint.zip", bytes, "")).toThrow("safety check");
+	});
+
+	it("does not load Node.js modules on mobile", async () => {
+		const load = vi.fn();
+		vi.stubGlobal("require", load);
+		vi.resetModules();
+		const { Platform: mobile } = await import("obsidian");
+		Object.assign(mobile, { isDesktop: false });
+		await expect(import("../src/site/LocalGlint")).rejects.toThrow("only on desktop");
+		expect(load).not.toHaveBeenCalled();
 	});
 
 	it("removes only downloaded programs", async () => {

@@ -1,13 +1,14 @@
-import { spawn, execFile } from "child_process";
-import { createHash } from "crypto";
-import { existsSync, rmSync, unwatchFile, watchFile } from "fs";
-import { copyFile, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "fs/promises";
-import { homedir } from "os";
-import { dirname, join } from "path";
-import { promisify } from "util";
-import { requestUrl } from "obsidian";
+import { Platform, requestUrl } from "obsidian";
 import { GLINT_RELEASES } from "../constants";
 import { assets } from "./Customization";
+
+const node = loadNode();
+const { createHash } = node.crypto;
+const { existsSync, rmSync, unwatchFile, watchFile } = node.fs;
+const { copyFile, mkdir, mkdtemp, readdir, rename, rm, writeFile } = node.files;
+const { homedir } = node.os;
+const paths = node.path;
+const { promisify } = node.util;
 
 const TARGETS: Record<string, string> = {
 	"linux-x64": "x86_64-unknown-linux-musl.tar.gz",
@@ -19,6 +20,20 @@ const TARGETS: Record<string, string> = {
 };
 const PROGRAM = process.platform === "win32" ? "glint.exe" : "glint";
 
+/** Node.js modules do not exist on mobile. */
+function loadNode() {
+	if (!Platform.isDesktop) throw new Error("The preview works only on desktop.");
+	return {
+		childProcess: require("child_process") as typeof import("child_process"),
+		crypto: require("crypto") as typeof import("crypto"),
+		fs: require("fs") as typeof import("fs"),
+		files: require("fs/promises") as typeof import("fs/promises"),
+		os: require("os") as typeof import("os"),
+		path: require("path") as typeof import("path"),
+		util: require("util") as typeof import("util"),
+	};
+}
+
 export interface RunningPreview {
 	url: string;
 	stop(): void;
@@ -26,10 +41,10 @@ export interface RunningPreview {
 
 /** Outside the vault, so sync tools never copy the program or the generated pages. */
 function cacheFolder(): string {
-	const base = process.platform === "win32" ? process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local")
-		: process.platform === "darwin" ? join(homedir(), "Library", "Caches")
-		: process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
-	return join(base, "glint-publish");
+	const base = process.platform === "win32" ? process.env.LOCALAPPDATA ?? paths.join(homedir(), "AppData", "Local")
+		: process.platform === "darwin" ? paths.join(homedir(), "Library", "Caches")
+		: process.env.XDG_CACHE_HOME || paths.join(homedir(), ".cache");
+	return paths.join(base, "glint-publish");
 }
 
 export function archiveName(version: string, platform: string, arch: string): string {
@@ -48,7 +63,7 @@ export function verifyArchive(name: string, bytes: Uint8Array, checksums: string
 }
 
 function programPath(version: string): string {
-	return join(cacheFolder(), version, PROGRAM);
+	return paths.join(cacheFolder(), version, PROGRAM);
 }
 
 export function isInstalled(version: string): boolean {
@@ -64,7 +79,7 @@ export async function installedVersions(folder = cacheFolder()): Promise<string[
 export async function removePrograms(keep?: string, folder = cacheFolder()): Promise<void> {
 	for (const version of await installedVersions(folder)) {
 		// Windows keeps a program locked for a moment after it stops.
-		if (version !== keep) await rm(join(folder, version), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		if (version !== keep) await rm(paths.join(folder, version), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 	}
 }
 
@@ -80,14 +95,14 @@ export async function install(version: string): Promise<void> {
 	verifyArchive(name, bytes, checksums.text);
 
 	await mkdir(cacheFolder(), { recursive: true });
-	const work = await mkdtemp(join(cacheFolder(), "download-"));
+	const work = await mkdtemp(paths.join(cacheFolder(), "download-"));
 	try {
-		await writeFile(join(work, name), bytes);
+		await writeFile(paths.join(work, name), bytes);
 		// Windows includes a tar that reads zip files. Another one on the path may not.
-		const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
-		await promisify(execFile)(tar, ["-xf", name, PROGRAM], { cwd: work });
-		await mkdir(dirname(programPath(version)), { recursive: true });
-		await rename(join(work, PROGRAM), programPath(version));
+		const tar = process.platform === "win32" ? paths.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+		await promisify(node.childProcess.execFile)(tar, ["-xf", name, PROGRAM], { cwd: work });
+		await mkdir(paths.dirname(programPath(version)), { recursive: true });
+		await rename(paths.join(work, PROGRAM), programPath(version));
 	} finally {
 		await rm(work, { recursive: true, force: true });
 	}
@@ -105,7 +120,7 @@ export async function startPreview(options: {
 	const { version, vaultPath, config, signal } = options;
 	await mkdir(cacheFolder(), { recursive: true });
 	await removeAbandoned();
-	const work = await mkdtemp(join(cacheFolder(), `preview-${process.pid}-`));
+	const work = await mkdtemp(paths.join(cacheFolder(), `preview-${process.pid}-`));
 	const watched: string[] = [];
 	const clean = (): void => {
 		for (const path of watched) unwatchFile(path);
@@ -117,11 +132,11 @@ export async function startPreview(options: {
 	};
 
 	try {
-		await writeFile(join(work, "glint.config.yaml"), config);
+		await writeFile(paths.join(work, "glint.config.yaml"), config);
 		for (const [name, destination] of assets) {
-			const source = join(vaultPath, name);
-			const target = join(work, destination);
-			await mkdir(dirname(target), { recursive: true });
+			const source = paths.join(vaultPath, name);
+			const target = paths.join(work, destination);
+			await mkdir(paths.dirname(target), { recursive: true });
 			const sync = (): Promise<void> => (existsSync(source) ? copyFile(source, target) : rm(target, { force: true })).catch(() => undefined);
 			await sync();
 			// Obsidian does not report changes to CSS and JavaScript files.
@@ -135,8 +150,8 @@ export async function startPreview(options: {
 	}
 
 	return new Promise((resolve, reject) => {
-		const child = spawn(programPath(version), [
-			"build", "--config", join(work, "glint.config.yaml"), "--directory", vaultPath, "--output", join(work, "public"),
+		const child = node.childProcess.spawn(programPath(version), [
+			"build", "--config", paths.join(work, "glint.config.yaml"), "--directory", vaultPath, "--output", paths.join(work, "public"),
 			"--no-og", "--serve", "--port", "0", "--wsPort", "0",
 		], { cwd: work, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 		let output = "";
@@ -177,7 +192,7 @@ async function removeAbandoned(): Promise<void> {
 		try {
 			process.kill(Number(owner), 0);
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ESRCH") await rm(join(cacheFolder(), name), { recursive: true, force: true });
+			if ((error as NodeJS.ErrnoException).code === "ESRCH") await rm(paths.join(cacheFolder(), name), { recursive: true, force: true });
 		}
 	}
 }

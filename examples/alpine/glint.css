@@ -10,6 +10,7 @@
   --highlight: #d7f0e3;
   --textHighlight: #ffdfae;
   --mist: #eff5ee;
+  --peaks: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath fill='%23076c56' d='M0 85 40 15 56 45 71 25 100 85z'/%3E%3C/svg%3E");
   --bodyFont: system-ui, sans-serif;
   --headerFont: Georgia, serif;
   --titleFont: var(--headerFont);
@@ -25,6 +26,7 @@
   --highlight: #244f45;
   --textHighlight: #674121;
   --mist: #142e29;
+  --peaks: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath fill='%2380e4bd' d='M0 85 40 15 56 45 71 25 100 85z'/%3E%3C/svg%3E");
 }
 body { background: var(--light); }
 #glint-root .sidebar { font: 0.86rem/1.55 var(--bodyFont); }
@@ -40,8 +42,7 @@ body { background: var(--light); }
   width: 1.3em;
   height: 1.3em;
   margin-right: 0.4em;
-  background: var(--secondary);
-  clip-path: polygon(0 85%, 40% 15%, 56% 45%, 71% 25%, 100% 85%);
+  background: var(--peaks) center / 100% 100% no-repeat;
 }
 #glint-root .search-button {
   background: var(--light);
@@ -103,12 +104,12 @@ body { background: var(--light); }
 #glint-root article h3 { font: 650 1.12rem/1.4 var(--bodyFont); }
 #glint-root article a.internal:not(.tag-link) {
   text-decoration: underline;
-  text-decoration-color: var(--secondary);
   text-underline-offset: 4px;
 }
 #glint-root article a.internal:hover { color: var(--tertiary); }
 #glint-root a.tag-link {
-  background: var(--highlight) !important;
+  /* Glint forces a transparent background color here, so this uses an image. */
+  background-image: linear-gradient(var(--highlight), var(--highlight));
   padding: 0.18em 0.72em;
   border-radius: 25px;
 }
