@@ -1108,8 +1108,14 @@
 }
 
 .glint-publish-screen > .modal-content {
-	padding: 0;
 	overflow: hidden;
+}
+
+/* Clipping boxes reach past their content, so focus rings (2px, offset 2px) stay whole. */
+.glint-publish-screen > .modal-content,
+.glint-publish-screen :is(.glint-publish-body, .glint-review-list, .glint-folder-picker) {
+	margin: -4px;
+	padding: 4px;
 }
 
 .glint-publish-screen .glint-publish-body {
@@ -1771,5 +1777,8 @@
 		bottom: calc(-1 * var(--keyboard-height, 0px));
 		z-index: 1;
 		background: var(--background-primary);
+
+		/* Covers the padding below, where rows would show through. */
+		box-shadow: 0 4px var(--background-primary);
 	}
 }
