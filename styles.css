@@ -1083,6 +1083,9 @@
 /* Obsidian already leaves room below its floating header. */
 .workspace-leaf-content .glint-publish-view {
 	padding-top: 0;
+
+	/* Obsidian shrinks the app for the keyboard, then counts it again in the safe area. */
+	padding-bottom: max(var(--safe-area-inset-bottom, 0px) - var(--keyboard-height, 0px), var(--size-4-8, 32px));
 }
 
 .glint-publish-view .glint-publish-screen {
@@ -1093,8 +1096,8 @@
 	max-height: none;
 	padding: var(--size-4-1, 4px) var(--size-4-4, 16px);
 
-	/* Obsidian's floating mobile navigation covers the bottom of the view. */
-	padding-block-end: calc(64px + env(safe-area-inset-bottom, 0px));
+	/* Obsidian's floating mobile navigation covers the bottom of the view until the keyboard opens. */
+	padding-block-end: calc(max(0px, 64px - var(--keyboard-height, 0px)) + env(safe-area-inset-bottom, 0px));
 	gap: var(--size-4-2, 8px);
 	overflow-wrap: anywhere;
 }
