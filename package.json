@@ -30,7 +30,7 @@
 		"@codemirror/state": "^6.7.6",
 		"@codemirror/view": "^6.43.13",
 		"@lezer/highlight": "^1.2.5",
-		"@types/diff": "^7.0.2",
+		"@types/diff": "^8.0.0",
 		"@types/node": "^24.19.4",
 		"esbuild": "^0.28.0",
 		"eslint": "^9",
