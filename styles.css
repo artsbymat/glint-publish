@@ -1750,3 +1750,26 @@
 	margin-top: var(--size-4-3, 12px);
 }
 
+/* Landscape phones are too short for a scrolling list between a fixed header and footer. */
+@media (height <= 500px) {
+	.glint-publish-screen > .modal-content {
+		overflow-y: auto;
+	}
+
+	.glint-publish-screen :is(.glint-publish-body, .glint-review-list, .glint-folder-picker, .glint-preview-card) {
+		flex: 0 0 auto;
+		height: auto;
+	}
+
+	.glint-publish-screen :is(.glint-publish-body, .glint-review-list, .glint-folder-picker) {
+		overflow: visible;
+	}
+
+	/* The keyboard leaves no room for the footer, so let it slide out of view. */
+	.glint-publish-screen > .modal-content > :is(.glint-publish-footer, .glint-review-footer, .glint-dialog-footer) {
+		position: sticky;
+		bottom: calc(-1 * var(--keyboard-height, 0px));
+		z-index: 1;
+		background: var(--background-primary);
+	}
+}
