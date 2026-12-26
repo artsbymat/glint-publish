@@ -33,7 +33,7 @@
 		"@types/diff": "^7.0.2",
 		"@types/node": "^24.19.4",
 		"esbuild": "^0.28.0",
-		"eslint": "^9",
+		"eslint": "^10",
 		"eslint-plugin-obsidianmd": "^0.6.0",
 		"globals": "latest",
 		"jiti": "^2.7.0",
