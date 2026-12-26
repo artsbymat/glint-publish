@@ -182,7 +182,7 @@ export class PublishChangesModal extends PublishScreen {
 				this.changedSinceReview.clear();
 				this.applyBudget(cached.remote, cached.budget, new Set(cached.selected));
 				const quickReview = this.quickPath ? await this.prepareQuickSelection() : false;
-				if (!quickReview) await this.selectReferencedAttachments();
+				if (!quickReview) await this.selectDefaultLinks();
 				this.finishReview(cached.budget);
 				if (quickReview && !this.destroyed) this.openReview();
 				return;
@@ -247,7 +247,7 @@ export class PublishChangesModal extends PublishScreen {
 					if (!this.selection.manual.has(path) && !this.selection.isReferenced(path)) this.selected.delete(path);
 				}
 			} else if (!quickReview) {
-				await this.selectReferencedAttachments();
+				await (preserved ? this.selectReferencedAttachments() : this.selectDefaultLinks());
 			}
 			if (preserved) {
 				const dropped = [...before].filter(path => !this.selected.has(path));
@@ -318,7 +318,8 @@ export class PublishChangesModal extends PublishScreen {
 			return false;
 		}
 		this.selection.set(path, true);
-		for (const related of pendingHomepageUploads(this.budget, this.plugin.settings.pendingHome, path)) {
+		for (const related of pendingHomepageUploads(this.budget, this.plugin.settings.pendingHome,
+			this.plugin.settings.firstPublish ? undefined : path)) {
 			this.selection.set(related, true);
 		}
 		await this.selectReferencedAttachments();
@@ -380,6 +381,12 @@ export class PublishChangesModal extends PublishScreen {
 
 	private async selectReferencedAttachments(): Promise<void> {
 		await this.selectLinkedPaths([...this.selected]);
+	}
+
+	/** The first publish starts with everything the homepage leads to, so the site opens complete. */
+	private async selectDefaultLinks(): Promise<void> {
+		if (this.plugin.settings.firstPublish) await this.selectAllLinked();
+		else await this.selectReferencedAttachments();
 	}
 
 	private collapseDefaults(): void {
@@ -478,10 +485,12 @@ export class PublishChangesModal extends PublishScreen {
 		const home = this.homepageGroup(budget, status);
 		if (home.paths.size) {
 			const group = el.createDiv({ cls: "glint-home-group" });
-			group.createEl("strong", { text: "Homepage changes" });
+			const first = this.plugin.settings.firstPublish;
+			group.createEl("strong", { text: first ? "First publish" : "Homepage changes" });
 			group.createDiv({ text: [...home.paths].join(" · ") });
-			group.createDiv({ cls: "glint-muted", text: home.issue ||
-				"Review these files together to switch homepages. For missing files, choose Remove from site explicitly." });
+			group.createDiv({ cls: "glint-muted", text: home.issue || (first
+				? "Your homepage goes online with this publish. Linked files are already selected. Bases can also show notes that are not linked, so check the list."
+				: "Review these files together to switch homepages. For missing files, choose Remove from site explicitly.") });
 		} else if (status.warning) el.createDiv({ cls: "glint-callout is-warning", text: status.warning });
 		const toolbar = el.createDiv({ cls: "glint-toolbar" });
 		const search = toolbar.createEl("input", {
@@ -583,7 +592,8 @@ export class PublishChangesModal extends PublishScreen {
 	}
 
 	private homepageGroup(budget: DiffBudget, status = homeStatus(this.plugin)) {
-		return homepageChanges(budget, this.plugin.settings.pendingHome, status.path, status.conflict);
+		return homepageChanges(budget, this.plugin.settings.pendingHome, status.path, status.conflict,
+			this.plugin.settings.firstPublish);
 	}
 
 	private openReview(): void {
@@ -1065,9 +1075,9 @@ export class PublishChangesModal extends PublishScreen {
 		return this.selected.size;
 	}
 
-	private async addLinkedFiles(): Promise<void> {
+	private async selectAllLinked(): Promise<Set<string>> {
 		const budget = this.budget;
-		if (!budget) return;
+		if (!budget) return new Set();
 		const added = new Set<string>();
 		const visited = new Set<string>();
 		const queue = [...this.selected].filter((path) => hasPath(budget, path) && hasFileLinks(path));
@@ -1083,6 +1093,12 @@ export class PublishChangesModal extends PublishScreen {
 			}
 		}
 		for (const section of SECTIONS) this.revealPaths(section.bucket, [...added]);
+		return added;
+	}
+
+	private async addLinkedFiles(): Promise<void> {
+		if (!this.budget) return;
+		const added = await this.selectAllLinked();
 		new Notice(
 			added.size === 0
 				? "No additional linked files to add."
@@ -1171,8 +1187,9 @@ export class PublishChangesModal extends PublishScreen {
 			this.plugin.log.add("publish saved");
 			this.commitSha = result.commitSha;
 			const pending = this.plugin.settings.pendingHome;
-			if (pending?.some(path => items.some(item => item.path === path))) {
+			if (this.plugin.settings.firstPublish || pending?.some(path => items.some(item => item.path === path))) {
 				this.plugin.settings.pendingHome = [];
+				this.plugin.settings.firstPublish = false;
 				void this.plugin.saveSettings();
 			}
 			this.committedRepo = repo;

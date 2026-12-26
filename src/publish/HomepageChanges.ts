@@ -1,7 +1,7 @@
 import { DiffBudget, findItem } from "./DiffEngine";
 import { isRemovalBucket } from "./PublishPlan";
 
-export function homepageChanges(budget: DiffBudget, pending: readonly string[] = [], home?: string, conflict = false) {
+export function homepageChanges(budget: DiffBudget, pending: readonly string[] = [], home?: string, conflict = false, first = false) {
 	const paths = new Set(pending);
 	if (home && paths.size) paths.add(home);
 	const target = home && findItem(budget, home);
@@ -16,12 +16,13 @@ export function homepageChanges(budget: DiffBudget, pending: readonly string[] =
 		paths,
 		issue,
 		validate(selected: ReadonlySet<string>): string {
-			if (![...paths].some(path => selected.has(path))) return "";
+			if (!first && ![...paths].some(path => selected.has(path))) return "";
 			if (issue) return issue;
 			if (home && target && isRemovalBucket(target.bucket) && selected.has(home)) {
 				return "Keep the replacement homepage on the site.";
 			}
 			const missing = required.filter(path => !selected.has(path));
+			if (first && missing.length) return "Include your homepage in the first publish: " + missing.join(", ") + ".";
 			return missing.length ? "Review homepage changes together. Include " + missing.join(", ") +
 				". For missing files, choose Remove from site in the file menu." : "";
 		},

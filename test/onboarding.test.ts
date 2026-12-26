@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { GitHubApi, GitHubPages, GitHubRepo } from "../src/github/GitHubApi";
 import { GitHubClient } from "../src/github/GitHubClient";
 import { GitHubError } from "../src/github/GitHubError";
+import { gitBlobSha } from "../src/publish/BlobHash";
 import { commitFiles } from "../src/publish/Publisher";
 import { OnboardingService } from "../src/site/OnboardingService";
 import { fetchRemoteContent, RemoteContent } from "../src/site/RemoteTree";
@@ -164,6 +165,16 @@ describe("repository creation", () => {
 	});
 });
 
+describe("saved repository", () => {
+	it("counts as gone only when GitHub answers 404", async () => {
+		const check = (getRepo: () => Promise<GitHubRepo>) =>
+			service(apiStub({ getRepo })).repositoryExists("owner", "notes");
+		expect(await check(async () => repo())).toBe(true);
+		expect(await check(async () => { throw new GitHubError(404, "Not Found"); })).toBe(false);
+		await expect(check(async () => { throw new GitHubError(500, "Down"); })).rejects.toThrow("Down");
+	});
+});
+
 describe("setup", () => {
 	const request = {
 		repo: repo(),
@@ -172,7 +183,7 @@ describe("setup", () => {
 		pageTitle: "Notes",
 		baseUrl: "owner.github.io/notes",
 		disableExplicitPublish: false,
-		homepage: { path: "index.md", text: "Hello", attachments: [] },
+		homepage: { path: "index.md", text: "Hello" },
 		confirmReplacement: async () => false,
 	};
 
@@ -217,7 +228,7 @@ describe("setup", () => {
 		vi.mocked(commitFiles).mockImplementationOnce(async (_api, commit) => {
 			steps.push(commit.message);
 			expect(commit.upserts.map((file) => file.repoPath)).toEqual([
-				"glint.config.yaml", "scripts/build-site.sh", ".github/workflows/deploy.yml", ".glint-version", "content/index.md",
+				"glint.config.yaml", "scripts/build-site.sh", ".github/workflows/deploy.yml", ".glint-version",
 			]);
 			return { commitSha: "setup", uploaded: 4, deleted: 0 };
 		});
@@ -228,9 +239,22 @@ describe("setup", () => {
 			"owner", "notes", ".gitignore", "Initialize Glint repository", expect.any(String),
 		);
 		expect(api.listWorkflowRuns).not.toHaveBeenCalled();
-		expect(steps).toEqual(["pages", "initialize", "pages", "Set up Glint project"]);
+		expect(steps).toEqual(["pages", "initialize", "pages", "Set up Glint project [skip ci]"]);
 		expect(result.commitSha).toBe("setup");
+		expect(result.awaitingPublish).toBe(true);
 		expect(result.pagesEnabled).toBe(true);
+	});
+
+	it("builds right away when the homepage is already on GitHub", async () => {
+		const remote = remoteContent();
+		remote.files.set("index.md", { path: "index.md", blobSha: await gitBlobSha(new TextEncoder().encode("Hello")) });
+		vi.mocked(fetchRemoteContent).mockResolvedValueOnce(remote);
+		vi.mocked(commitFiles).mockResolvedValueOnce({ commitSha: "setup", uploaded: 4, deleted: 0 });
+
+		const result = await service(apiStub()).setup(request);
+
+		expect(vi.mocked(commitFiles).mock.lastCall?.[1].message).toBe("Set up Glint project");
+		expect(result.awaitingPublish).toBe(false);
 	});
 
 	it("does not initialize an existing repository when the requested branch is missing", async () => {
@@ -267,7 +291,7 @@ describe("setup", () => {
 			pageTitle: "Notes",
 			baseUrl: "owner.github.io/notes",
 			disableExplicitPublish: false,
-			homepage: { path: "index.md", text: "Hello", attachments: [] },
+			homepage: { path: "index.md", text: "Hello" },
 			confirmReplacement: async () => false,
 		});
 
@@ -312,7 +336,7 @@ describe("setup", () => {
 			pageTitle: "Notes",
 			baseUrl: "owner.github.io/notes",
 			disableExplicitPublish: false,
-			homepage: { path: "index.md", text: "Hello", attachments: [] },
+			homepage: { path: "index.md", text: "Hello" },
 			confirmReplacement: async () => false,
 		});
 

@@ -30,7 +30,10 @@ Glint Publish keeps the repository as the source of truth. Your vault stays loca
    - An existing site is any repository the app can access. If it already has a Glint configuration, its title and address stay the same.
    - Setup uses the vault’s root `index.md` or a single note with `permalink: /index` as the homepage. Otherwise choose a note. Resolve conflicting homepages before continuing.
    - **More options** holds the repository visibility, branch, notes folder and your own domain.
-5. **Create site.** Setup lists the files that will be online and asks you to confirm. It creates the repository if needed, with the site address in its **About** section, and configures Pages to use GitHub Actions. It then commits the Glint configuration, build script, deploy workflow, and the homepage with its directly linked attachments. The dialog follows the first build and shows **Open site** when the site is online. Setup switches existing branch-based Pages sites to GitHub Actions.
+5. **Create site.** Setup asks you to confirm the homepage. It creates the repository if needed, with the site address in its **About** section, and configures Pages to use GitHub Actions. It then commits the Glint configuration, build script, and deploy workflow. This commit does not start a build. Setup switches existing branch-based Pages sites to GitHub Actions.
+6. **Choose files.** **Publish changes** opens with the homepage and every file it leads to already selected, including files linked from those files. Drafts, `publish: false` notes and excluded folders stay out. A Base can show notes that nothing links to, so check the list before you publish. The site goes online after this first publish. If you close the dialog, the status bar shows **Glint: Choose files** until you publish.
+
+If the chosen homepage is already on the site unchanged, setup builds right away and skips step 6.
 
 If Pages cannot be configured automatically, enable it manually in **Repository settings → Pages** and choose **GitHub Actions** as the source.
 
@@ -68,7 +71,7 @@ Selection uses this precedence:
 Configure included and excluded folders in **Settings → Glint Publish** or with **Folders** in Publish changes. Choosing a folder covers everything inside it. Both lists are stored locally for the vault. Dotfiles, the Obsidian configuration folder, and the trash are ignored. Glint’s `ignorePatterns` control the separate build step. The plugin can copy plain paths from that list to its own excluded folders.
 
 
-Glint still handles `unlisted`, `password`, and `stealth` frontmatter during the build. Choosing a homepage edits only its permalink. During setup this edit is saved locally after the GitHub commit succeeds.
+Glint still handles `unlisted`, `password`, and `stealth` frontmatter during the build. Choosing a homepage edits only its permalink. During setup this edit is saved locally after the GitHub commit succeeds, and published with your first publish.
 
 If an existing repository enables the `explicit-publish` plugin, Glint hides notes without `publish: true`. Setup offers to turn that plugin off. Otherwise, keep both mechanisms in mind when selecting notes.
 

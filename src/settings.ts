@@ -30,6 +30,8 @@ export interface GlintPublishSettings {
 	siteCache?: SiteCache;
 	homepage?: { path: string; previous: string | null };
 	pendingHome?: string[];
+	/** Setup is saved, but the site stays offline until the first publish. */
+	firstPublish?: boolean;
 }
 
 export const EMPTY_REPO: RepoSettings = {
@@ -51,6 +53,7 @@ export function normalizeSettings(raw: unknown): GlintPublishSettings {
 			previous: typeof data.homepage.previous === "string" ? data.homepage.previous : null,
 		} : undefined,
 		pendingHome: Array.isArray(data.pendingHome) ? data.pendingHome.filter(path => typeof path === "string") : [],
+		firstPublish: data.firstPublish === true,
 		repo: {
 			owner: typeof repo.owner === "string" ? repo.owner : "",
 			name: typeof repo.name === "string" ? repo.name : "",
@@ -111,6 +114,7 @@ export function clearSession(settings: GlintPublishSettings): GlintPublishSettin
 		repo: { ...EMPTY_REPO },
 		siteCache: undefined,
 		pendingHome: [],
+		firstPublish: false,
 		filters: { ...settings.filters, excluded: [], excludedOverridden: false },
 	};
 }

@@ -1,5 +1,5 @@
 import { chooseHome, confirmHome, homeStatus, initialHome } from "./StartHere";
-import { App, Modal, setIcon } from "obsidian";
+import { App, Modal, Notice, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { DEFAULT_PAGE_TITLE, GITHUB_WEB, GLINT_APP_INSTALL_URL, WORKFLOW_PATH } from "../constants";
 import { DeviceCodeResponse, DeviceFlowError, pollForAccessToken, startDeviceFlow } from "../auth/DeviceFlowAuth";
@@ -8,7 +8,7 @@ import { LoadedConfig } from "../site/SiteSettingsService";
 import { ignorePatternFolders } from "../site/GlintProject";
 import { SetupResult } from "../site/OnboardingService";
 import { BuildState } from "../publish/BuildStatus";
-import { normalizeFolder, syncExcludedFolders } from "../settings";
+import { clearSession, normalizeFolder, syncExcludedFolders } from "../settings";
 import { defaultBaseUrl, normalizeBaseUrl, sanitizeRepoName } from "../utils/paths";
 import { createButton, openExternal } from "./kit";
 
@@ -52,6 +52,7 @@ export class OnboardingModal extends Modal {
 
 	private busy = false;
 	private error = "";
+	private notice = "";
 	private setupResult: SetupResult | null = null;
 	private build: BuildState | null = null;
 	private unsubscribeBuild: (() => void) | null = null;
@@ -279,6 +280,7 @@ export class OnboardingModal extends Modal {
 				if (attempt < attempts - 1) await delay(1200);
 			}
 			if (this.installed) {
+				if (await this.resumeSite()) return;
 				this.repos = await this.plugin.onboarding.listAllRepos();
 				if (this.takenRepo(this.rootName)) this.useSubpath = true;
 				this.step = "site";
@@ -293,6 +295,28 @@ export class OnboardingModal extends Modal {
 		}
 	}
 
+	/** Signing in again keeps the saved site, unless its repository was deleted. */
+	private async resumeSite(): Promise<boolean> {
+		if (!this.plugin.isSiteConfigured) return false;
+		const { settings } = this.plugin;
+		const { owner, name } = settings.repo;
+		if (await this.plugin.onboarding.repositoryExists(owner, name)) {
+			if (!this.closed) this.leaveConnected();
+			return true;
+		}
+		// Folder choices stay, so nothing the user excluded becomes publishable.
+		this.plugin.settings = { ...clearSession(settings), user: settings.user, filters: settings.filters };
+		await this.plugin.saveSettings();
+		this.notice = `${owner}/${name} is no longer on GitHub. Set up your site again.`;
+		return false;
+	}
+
+	private leaveConnected(): void {
+		const { owner, name } = this.plugin.settings.repo;
+		new Notice(`This vault is connected to ${owner}/${name}.`);
+		this.close();
+	}
+
 	/** An existing repository with this name, unless this setup created it. */
 	private takenRepo(name: string): GitHubRepo | null {
 		const full = `${this.ownerLogin}/${name}`.toLowerCase();
@@ -303,6 +327,7 @@ export class OnboardingModal extends Modal {
 	private renderSite(el: HTMLElement): void {
 		this.renderIntro(el, "Your site", "You can change most of this later in Settings.");
 		if (this.error) this.renderCallout(el, "error", this.error);
+		else if (this.notice) this.renderCallout(el, "warning", this.notice);
 		const tabs = el.createDiv({ cls: "glint-tabs glint-destination-actions" });
 		for (const mode of ["create", "existing"] as const) {
 			const button = createButton(tabs, mode === "create" ? "New site" : "Existing site",
@@ -533,7 +558,8 @@ export class OnboardingModal extends Modal {
 		const phase = this.build?.phase;
 		const buildFailed = phase === "failure" || phase === "cancelled";
 		const needsPages = this.setupResult !== null && !this.setupResult.pagesEnabled;
-		const ready = this.setupResult !== null && !needsPages && (!this.build || phase === "success");
+		const awaiting = this.setupResult?.awaitingPublish === true;
+		const ready = this.setupResult !== null && !needsPages && (awaiting || !this.build || phase === "success");
 		const failed = Boolean(this.error) || buildFailed;
 		const status = el.createDiv({ cls: "glint-status", attr: { role: "status" } });
 		if (failed || needsPages || ready) {
@@ -542,11 +568,11 @@ export class OnboardingModal extends Modal {
 		} else status.createDiv({ cls: "glint-spinner" });
 		status.createDiv({
 			cls: "glint-status-title",
-			text: ready ? "Your site is ready" : needsPages ? "One step left" : failed ? "Setup did not finish" : "Creating your site…",
+			text: ready ? (awaiting ? "Choose what to publish" : "Your site is ready") : needsPages ? "One step left" : failed ? "Setup did not finish" : "Creating your site…",
 		});
 		status.createDiv({
 			cls: "glint-status-message glint-muted",
-			text: ready ? this.address
+			text: ready ? (awaiting ? "Your homepage goes online after your first publish." : this.address)
 				: needsPages ? "On GitHub, set Source to “GitHub Actions”. Then publish your notes."
 				: this.error ? this.error
 				: buildFailed ? "Your site was saved, but GitHub could not build it."
@@ -579,13 +605,15 @@ export class OnboardingModal extends Modal {
 		} else if (buildFailed) {
 			createButton(footer, "View on GitHub", { icon: "external-link" }).onclick = () =>
 				openExternal(this.build?.run?.html_url ?? `${GITHUB_WEB}/${owner}/${name}/actions`);
-		} else if (ready) {
+		} else if (ready && !awaiting) {
 			createButton(footer, "Open site", { icon: "external-link" }).onclick = () => this.plugin.openLiveSite();
 		}
-		createButton(footer, "Publish notes", { cta: true }).onclick = () => {
-			this.close();
-			this.plugin.openPublishChanges();
-		};
+		createButton(footer, awaiting ? "Choose files" : "Publish notes", { cta: true }).onclick = () => this.chooseFiles();
+	}
+
+	private chooseFiles(): void {
+		this.close();
+		this.plugin.openPublishChanges();
 	}
 
 	private renderRow(parent: HTMLElement, label: string, state: RowState): void {
@@ -601,7 +629,12 @@ export class OnboardingModal extends Modal {
 	}
 
 	private async runSetup(): Promise<void> {
-		if (this.busy || this.setupResult || (this.plugin.isLoggedIn && this.plugin.isSiteConfigured)) return;
+		if (this.busy || this.setupResult) return;
+		// Another window may have finished setup meanwhile.
+		if (this.plugin.isLoggedIn && this.plugin.isSiteConfigured) {
+			this.leaveConnected();
+			return;
+		}
 		this.error = "";
 		if (this.contentFolder === "." || this.contentFolder.includes("..")) {
 			this.error = "Enter a folder name such as content.";
@@ -616,7 +649,7 @@ export class OnboardingModal extends Modal {
 			const path = homeStatus(this.plugin).path || this.chosenHome;
 			let homepage: Awaited<ReturnType<typeof initialHome>>;
 			try {
-				homepage = await initialHome(this.plugin, path, this.excluded, this.contentFolder, this.action);
+				homepage = await initialHome(this.plugin, path, this.excluded, this.action);
 			} catch (error) {
 				this.step = "site";
 				throw error;
@@ -657,11 +690,17 @@ export class OnboardingModal extends Modal {
 			try {
 				await homepage.save(homepage.before, homepage.text);
 			} catch {
-				result.warnings.push(`Your site was saved, but ${path} changed meanwhile. Add permalink: /index to it before you publish again.`);
+				result.warnings.push(`Setup was saved, but ${path} changed meanwhile. Add permalink: /index to it before you publish again.`);
+			}
+			if (result.awaitingPublish) {
+				this.plugin.settings.pendingHome = [path];
+				this.plugin.settings.firstPublish = true;
 			}
 			await this.saveSite(repo, pageTitle, baseUrl);
 			this.setupResult = result;
-			if (result.commitSha && result.pagesEnabled) {
+			if (result.awaitingPublish) {
+				if (!this.closed && result.pagesEnabled && !result.warnings.length) this.chooseFiles();
+			} else if (result.commitSha && result.pagesEnabled) {
 				this.build = { phase: "waiting" };
 				this.plugin.buildWatcher.watch(repo.owner.login, repo.name, result.commitSha, WORKFLOW_PATH);
 				if (!this.closed) {

@@ -28,6 +28,13 @@ describe("homepage review", () => {
 		expect(homepageChanges(next, pending, "New.md").validate(new Set([old.path]))).toContain("unavailable");
 	});
 
+	it("keeps the homepage in the first publish", () => {
+		const next = classifyFiles({ local: [note("New.md"), note("Other.md")], remote: [] });
+		const group = homepageChanges(next, ["New.md"], "New.md", false, true);
+		expect(group.validate(new Set(["Other.md"]))).toContain("Include your homepage");
+		expect(group.validate(new Set(["New.md", "Other.md"]))).toBe("");
+	});
+
 	it("requires explicit removal of a missing previous homepage", () => {
 		const next = classifyFiles({ local: [note("New.md")], remote: [old] });
 		const group = homepageChanges(next, pending, "New.md");

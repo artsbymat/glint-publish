@@ -1,9 +1,8 @@
-import { assets } from "../site/Customization";
 import { App, ConfirmationModal, FuzzySuggestModal, Notice, TFile } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { resolveSelection } from "../publish/SelectionRules";
 import { HOME, inspectNote, ROOT } from "../site/Homepage";
-import { isDotPath, isNotePath } from "../utils/paths";
+import { isDotPath } from "../utils/paths";
 
 export function homeStatus(plugin: GlintPublishPlugin) {
 	const { app } = plugin;
@@ -67,24 +66,15 @@ export async function prepareHome(plugin: GlintPublishPlugin, path: string, excl
 	return { path, text, before, current, previous, note, save };
 }
 
-export async function initialHome(plugin: GlintPublishPlugin, path: string, excluded: string[], folder: string, action: string) {
+export async function initialHome(plugin: GlintPublishPlugin, path: string, excluded: string[], action: string) {
 	const status = homeStatus(plugin);
 	if (status.conflict || (status.path && status.path !== path)) throw new Error(status.warning || "Review the current homepage.");
 	const home = await prepareHome(plugin, path, excluded);
-	const { vault, metadataCache } = plugin.app;
-	const attachments = [];
-	for (const target of Object.keys(metadataCache.resolvedLinks[path] ?? {})) {
-		const file = vault.getFileByPath(target);
-		if (!file || assets.has(target) || isNotePath(target) || isDotPath(target) ||
-			resolveSelection(target, undefined, { included: [], excluded }) === "excluded") continue;
-		attachments.push({ repoPath: folder + "/" + target, bytes: new Uint8Array(await vault.readBinary(file)) });
-	}
-	const changes = [attachments.length ? "These files will be online:" : `${path} will be online.`];
-	if (attachments.length) changes.push(path, ...attachments.map(item => item.repoPath.slice(folder.length + 1)));
-	if (home.text !== home.before) changes.push(`The note gets permalink: /index, so it opens first.` +
+	const changes = [`${path} will be your homepage.`];
+	if (home.text !== home.before) changes.push("The note gets permalink: /index, so it opens first." +
 		(home.current ? ` This replaces ${String(home.current)}.` : ""));
-	if (!await confirmHome(plugin.app, changes.join("\n"), action)) return null;
-	return { ...home, attachments };
+	changes.push("Next, choose which files go online.");
+	return await confirmHome(plugin.app, changes.join(" "), action) ? home : null;
 }
 
 export async function changeHome(plugin: GlintPublishPlugin, path: string, refresh: () => void) {

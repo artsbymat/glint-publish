@@ -28,13 +28,16 @@ export interface SetupRequest {
 	baseUrl: string;
 	disableExplicitPublish: boolean;
 	configDir?: string;
-	homepage: { path: string; text: string; attachments: { repoPath: string; bytes: Uint8Array }[] };
+	/** Published later, together with the files the user chooses. */
+	homepage: { path: string; text: string };
 	confirmReplacement: (message: string) => Promise<boolean>;
 }
 
 export interface SetupResult {
 	commitSha: string | null;
 	createdFiles: string[];
+	/** The homepage is not on GitHub yet, so no build has started. */
+	awaitingPublish: boolean;
 	pagesEnabled: boolean;
 	pagesUrl?: string;
 	warnings: string[];
@@ -46,6 +49,8 @@ export interface InstallationCheck {
 }
 
 const SETUP_MESSAGE = "Set up Glint project";
+/** GitHub does not start a build for a push whose last commit says this. */
+const SKIP_BUILD = " [skip ci]";
 
 const PAGES_BUILD_PATH = "dynamic/pages/";
 const PAGES_BUILD_POLL_MS = 3_000;
@@ -72,6 +77,17 @@ export class OnboardingService {
 			for (const repo of list) repos.set(repo.full_name, repo);
 		}
 		return [...repos.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
+	}
+
+	/** False only when GitHub says the repository is gone. Other failures are thrown. */
+	async repositoryExists(owner: string, name: string): Promise<boolean> {
+		try {
+			await this.api.getRepo(owner, name);
+			return true;
+		} catch (error) {
+			if (errorStatus(error) === 404) return false;
+			throw error;
+		}
 	}
 
 	async createRepository(name: string, isPrivate: boolean, siteUrl: string): Promise<GitHubRepo> {
@@ -133,7 +149,7 @@ export class OnboardingService {
 		if (remote.config && !existingConfig) {
 			throw new Error(`${CONFIG_PATH} is not valid YAML. Fix it in the repository, then try again.`);
 		}
-		const { path, text, attachments } = request.homepage;
+		const { path, text } = request.homepage;
 		if (existingConfig?.explicitPublish && !request.disableExplicitPublish) {
 			if (inspectNote(text).fields.publish !== true) {
 				throw new Error("Your homepage is hidden on this site. Turn on “Show every note I publish”, or add publish: true to it.");
@@ -198,13 +214,7 @@ export class OnboardingService {
 				upserts.push({ repoPath: prefix + other, bytes: encode(note.change(null)) });
 			}
 		}
-		for (const file of [{ repoPath: prefix + path, bytes: encode(text) }, ...attachments]) {
-			const existing = remote.files.get(file.repoPath.slice(prefix.length));
-			if (existing && existing.blobSha === await gitBlobSha(file.bytes)) continue;
-			if (existing) replacements.push("Overwrite " + file.repoPath);
-			else createdFiles.push(file.repoPath);
-			upserts.push(file);
-		}
+		const awaitingPublish = remote.files.get(path)?.blobSha !== await gitBlobSha(encode(text));
 		if (replacements.length && !await request.confirmReplacement(replacements.join("\n"))) {
 			throw new Error("Setup cancelled. Nothing on GitHub was replaced.");
 		}
@@ -222,7 +232,7 @@ export class OnboardingService {
 				branch: request.branch,
 				baseCommitSha: remote.baseCommitSha,
 				baseTreeSha: remote.baseTreeSha,
-				message: SETUP_MESSAGE,
+				message: SETUP_MESSAGE + (awaitingPublish ? SKIP_BUILD : ""),
 				upserts,
 				deletions,
 			});
@@ -237,6 +247,7 @@ export class OnboardingService {
 		return {
 			commitSha,
 			createdFiles: [...new Set(createdFiles)],
+			awaitingPublish,
 			pagesEnabled: pages.enabled,
 			pagesUrl: pages.url,
 			warnings,

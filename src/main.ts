@@ -457,6 +457,15 @@ export default class GlintPublishPlugin extends Plugin {
 			);
 			return;
 		}
+		if (this.settings.firstPublish) {
+			this.statusBar.set(
+				"muted",
+				"cloud-upload",
+				"Glint: Choose files",
+				"Your homepage goes online after your first publish. Click to choose files.",
+			);
+			return;
+		}
 		this.statusBar.set(
 			"ready",
 			"cloud-upload",
