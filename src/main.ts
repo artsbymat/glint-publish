@@ -507,16 +507,19 @@ export default class GlintPublishPlugin extends Plugin {
 		this.addCommand({
 			id: "publish-changes",
 			name: "Publish changes",
+			icon: "cloud-upload",
 			callback: () => this.openPublishChanges(),
 		});
 		this.addCommand({
 			id: "show-debug-log",
 			name: "Show debug log",
+			icon: "file-text",
 			callback: () => new DebugLogModal(this.app, this).open(),
 		});
 		this.addCommand({
 			id: "publish-current-file",
 			name: "Publish this file",
+			icon: "cloud-upload",
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				const available = Boolean(file && isNotePath(file.path));
@@ -527,6 +530,7 @@ export default class GlintPublishPlugin extends Plugin {
 		this.addCommand({
 			id: "open-live-site",
 			name: "Open site",
+			icon: "globe",
 			callback: () => this.openLiveSite(),
 		});
 		if (this.sitePreview) {
@@ -534,11 +538,13 @@ export default class GlintPublishPlugin extends Plugin {
 			this.addCommand({
 				id: "preview-site",
 				name: "Preview site",
+				icon: "eye",
 				callback: () => void preview.open(),
 			});
 			this.addCommand({
 				id: "stop-preview",
 				name: "Stop site preview",
+				icon: "square",
 				checkCallback: checking => {
 					if (preview.state === "off") return false;
 					if (!checking) preview.stop();
@@ -549,6 +555,7 @@ export default class GlintPublishPlugin extends Plugin {
 		this.addCommand({
 			id: "open-compare",
 			name: "Compare this file with live version",
+			icon: "git-compare",
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				const available = Boolean(file && this.isSiteConfigured && this.isLoggedIn);
@@ -561,6 +568,7 @@ export default class GlintPublishPlugin extends Plugin {
 		this.addCommand({
 			id: "copy-publish-url",
 			name: "Show site link of this file",
+			icon: "copy",
 			checkCallback: (checking) => {
 				const file = this.app.workspace.getActiveFile();
 				const available = Boolean(file && this.isSiteConfigured);
@@ -571,11 +579,13 @@ export default class GlintPublishPlugin extends Plugin {
 		this.addCommand({
 			id: "open-filters",
 			name: "Choose folders",
+			icon: "sliders-horizontal",
 			callback: () => this.openFilterModal(),
 		});
 		this.addCommand({
 			id: "run-setup",
 			name: "Set up site",
+			icon: "cloud-upload",
 			checkCallback: checking => {
 				if (this.isLoggedIn && this.isSiteConfigured) return false;
 				if (!checking) this.openOnboarding();
@@ -585,6 +595,7 @@ export default class GlintPublishPlugin extends Plugin {
 		this.addCommand({
 			id: "open-settings",
 			name: "Open settings",
+			icon: "settings",
 			callback: () => this.openSettings(),
 		});
 	}

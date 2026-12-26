@@ -16,7 +16,10 @@ export function requestUrl(): never {
 
 export class ItemView {
 	contentEl = {};
+	navigation = false;
 	constructor(readonly leaf: unknown) {}
+	getState(): Record<string, unknown> { return {}; }
+	async setState(): Promise<void> {}
 }
 
 export class Modal {}

@@ -1083,6 +1083,9 @@
 /* Obsidian already leaves room below its floating header. */
 .workspace-leaf-content .glint-publish-view {
 	padding-top: 0;
+
+	/* Obsidian shrinks the app for the keyboard, then counts it again in the safe area. */
+	padding-bottom: max(var(--safe-area-inset-bottom, 0px) - var(--keyboard-height, 0px), var(--size-4-8, 32px));
 }
 
 .glint-publish-view .glint-publish-screen {
@@ -1093,8 +1096,8 @@
 	max-height: none;
 	padding: var(--size-4-1, 4px) var(--size-4-4, 16px);
 
-	/* Obsidian's floating mobile navigation covers the bottom of the view. */
-	padding-block-end: calc(64px + env(safe-area-inset-bottom, 0px));
+	/* Obsidian's floating mobile navigation covers the bottom of the view until the keyboard opens. */
+	padding-block-end: calc(max(0px, 64px - var(--keyboard-height, 0px)) + env(safe-area-inset-bottom, 0px));
 	gap: var(--size-4-2, 8px);
 	overflow-wrap: anywhere;
 }
@@ -1105,8 +1108,14 @@
 }
 
 .glint-publish-screen > .modal-content {
-	padding: 0;
 	overflow: hidden;
+}
+
+/* Clipping boxes reach past their content, so focus rings (2px, offset 2px) stay whole. */
+.glint-publish-screen > .modal-content,
+.glint-publish-screen :is(.glint-publish-body, .glint-review-list, .glint-folder-picker) {
+	margin: -4px;
+	padding: 4px;
 }
 
 .glint-publish-screen .glint-publish-body {
@@ -1747,3 +1756,29 @@
 	margin-top: var(--size-4-3, 12px);
 }
 
+/* Landscape phones are too short for a scrolling list between a fixed header and footer. */
+@media (height <= 500px) {
+	.glint-publish-screen > .modal-content {
+		overflow-y: auto;
+	}
+
+	.glint-publish-screen :is(.glint-publish-body, .glint-review-list, .glint-folder-picker, .glint-preview-card) {
+		flex: 0 0 auto;
+		height: auto;
+	}
+
+	.glint-publish-screen :is(.glint-publish-body, .glint-review-list, .glint-folder-picker) {
+		overflow: visible;
+	}
+
+	/* The keyboard leaves no room for the footer, so let it slide out of view. */
+	.glint-publish-screen > .modal-content > :is(.glint-publish-footer, .glint-review-footer, .glint-dialog-footer) {
+		position: sticky;
+		bottom: calc(-1 * var(--keyboard-height, 0px));
+		z-index: 1;
+		background: var(--background-primary);
+
+		/* Covers the padding below, where rows would show through. */
+		box-shadow: 0 4px var(--background-primary);
+	}
+}

@@ -1,4 +1,4 @@
-import { App, ItemView, Modal, Notice, Platform, WorkspaceLeaf } from "obsidian";
+import { App, ItemView, Modal, Notice, Platform, ViewStateResult, WorkspaceLeaf } from "obsidian";
 
 export const PUBLISH_VIEW = "glint-publish";
 
@@ -6,6 +6,9 @@ const opening = new WeakMap<WorkspaceLeaf, PublishScreen>();
 
 export class PublishView extends ItemView {
 	private screens: PublishScreen[] = [];
+	/** Screens recorded in the tab history, which Android's Back button walks through. */
+	private depth = 1;
+	private syncing = false;
 
 	constructor(leaf: WorkspaceLeaf, private readonly restore: () => PublishScreen) {
 		super(leaf);
@@ -20,11 +23,55 @@ export class PublishView extends ItemView {
 		this.push(opening.get(this.leaf) ?? this.restore());
 	}
 
+	getState(): Record<string, unknown> {
+		return { ...super.getState(), depth: this.depth };
+	}
+
+	async setState(state: unknown, result: ViewStateResult): Promise<void> {
+		await super.setState(state, result);
+		const depth = (state as { depth?: unknown } | null)?.depth;
+		if (typeof depth !== "number") return;
+		if (this.syncing) {
+			result.history = depth > this.depth;
+			this.depth = depth;
+			return;
+		}
+		// Closed screens cannot be reopened, so going forward stays on the current one.
+		this.depth = Math.max(1, Math.min(depth, this.screens.length));
+		if (this.screens.length <= this.depth) return;
+		while (this.screens.length > this.depth) this.screens.pop()?.unmount();
+		this.screens.at(-1)?.modalEl.show();
+	}
+
+	/** Matches the tab history to the open screens. */
+	private async syncHistory(): Promise<void> {
+		if (this.syncing) return;
+		this.syncing = true;
+		try {
+			while (this.screens.length && this.depth !== this.screens.length) {
+				const before = this.depth;
+				if (before < this.screens.length) {
+					// Obsidian records only navigable views, but notes must not open over this tab.
+					this.navigation = true;
+					await this.leaf.setViewState({ type: PUBLISH_VIEW, state: { depth: before + 1 } });
+					this.navigation = false;
+				} else {
+					await (this.leaf as WorkspaceLeaf & { history?: { back(): Promise<void> } }).history?.back();
+				}
+				if (this.depth === before) this.depth = this.screens.length;
+			}
+		} finally {
+			this.navigation = false;
+			this.syncing = false;
+		}
+	}
+
 	settingsChanged(): void {
 		const root = this.screens[0];
 		if (!root?.needsRefresh()) return;
 		while (this.screens.length > 1) this.screens.pop()?.unmount();
 		root.modalEl.show();
+		void this.syncHistory();
 		root.refresh();
 	}
 
@@ -53,6 +100,7 @@ export class PublishView extends ItemView {
 		this.screens.at(-1)?.modalEl.hide();
 		this.screens.push(screen);
 		screen.mount(this, this.contentEl);
+		void this.syncHistory();
 	}
 
 	pop(screen: PublishScreen): void {
@@ -60,8 +108,12 @@ export class PublishView extends ItemView {
 		this.screens.pop();
 		screen.unmount();
 		const previous = this.screens.at(-1);
-		if (previous) previous.modalEl.show();
-		else this.leaf.detach();
+		if (!previous) {
+			this.leaf.detach();
+			return;
+		}
+		previous.modalEl.show();
+		void this.syncHistory();
 	}
 }
 
