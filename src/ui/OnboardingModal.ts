@@ -9,7 +9,7 @@ import { ignorePatternFolders } from "../site/GlintProject";
 import { SetupResult } from "../site/OnboardingService";
 import { BuildState } from "../publish/BuildStatus";
 import { clearSession, normalizeFolder, syncExcludedFolders } from "../settings";
-import { defaultBaseUrl, normalizeBaseUrl, sanitizeRepoName } from "../utils/paths";
+import { defaultBaseUrl, normalizeBaseUrl } from "../utils/paths";
 import { createButton, openExternal } from "./kit";
 
 type Step = "connect" | "site" | "create";
@@ -35,8 +35,8 @@ export class OnboardingModal extends Modal {
 	private reposLoading = false;
 	private selectedRepo: GitHubRepo | null = null;
 	private createdRepo: GitHubRepo | null = null;
-	private useSubpath = false;
-	private subpathName: string;
+	private useSubpath = true;
+	private subpathName = "notes";
 	private isPrivate = false;
 	private branch = "main";
 	private contentFolder = "content";
@@ -65,7 +65,6 @@ export class OnboardingModal extends Modal {
 		private readonly refreshSettings?: () => void,
 	) {
 		super(app);
-		this.subpathName = sanitizeRepoName(app.vault.getName());
 	}
 
 	private get excluded(): string[] {
@@ -649,13 +648,12 @@ export class OnboardingModal extends Modal {
 			const path = homeStatus(this.plugin).path || this.chosenHome;
 			let homepage: Awaited<ReturnType<typeof initialHome>>;
 			try {
-				homepage = await initialHome(this.plugin, path, this.excluded, this.action);
+				homepage = await initialHome(this.plugin, path, this.excluded);
 			} catch (error) {
 				this.step = "site";
 				throw error;
 			}
-			// Null means the user cancelled, so stay on the current screen.
-			if (!homepage || this.closed) {
+			if (this.closed) {
 				this.step = "site";
 				return;
 			}

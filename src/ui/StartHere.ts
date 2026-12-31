@@ -66,15 +66,10 @@ export async function prepareHome(plugin: GlintPublishPlugin, path: string, excl
 	return { path, text, before, current, previous, note, save };
 }
 
-export async function initialHome(plugin: GlintPublishPlugin, path: string, excluded: string[], action: string) {
+export async function initialHome(plugin: GlintPublishPlugin, path: string, excluded: string[]) {
 	const status = homeStatus(plugin);
 	if (status.conflict || (status.path && status.path !== path)) throw new Error(status.warning || "Review the current homepage.");
-	const home = await prepareHome(plugin, path, excluded);
-	const changes = [`${path} will be your homepage.`];
-	if (home.text !== home.before) changes.push("The note gets permalink: /index, so it opens first." +
-		(home.current ? ` This replaces ${String(home.current)}.` : ""));
-	changes.push("Next, choose which files go online.");
-	return await confirmHome(plugin.app, changes.join(" "), action) ? home : null;
+	return prepareHome(plugin, path, excluded);
 }
 
 export async function changeHome(plugin: GlintPublishPlugin, path: string, refresh: () => void) {
