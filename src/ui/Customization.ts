@@ -8,17 +8,16 @@ function report(error: unknown) {
 	new Notice(error instanceof Error ? error.message : String(error));
 }
 
-class AssetEditor extends Modal {
+export class CustomizationEditor extends Modal {
 	private editor: ReturnType<typeof createCodeEditor> | null = null;
 
-	constructor(app: App, private path: string, private original: string | null, private saved: () => void) {
+	constructor(app: App, private path: string, private source: string, private saveText: (text: string) => Promise<boolean>) {
 		super(app);
 	}
 
 	onOpen() {
 		this.setTitle(this.path);
-		const editor = createCodeEditor(this.contentEl.createDiv("glint-asset-editor"), this.path,
-			this.original ?? (this.path === "glint.css" ? cssTemplate : jsTemplate));
+		const editor = createCodeEditor(this.contentEl.createDiv("glint-asset-editor"), this.path, this.source);
 		this.editor = editor;
 		const actions = new Setting(this.contentEl).setDesc("Save locally, then select this file when publishing.");
 		createButton(actions.controlEl, "Cancel").onclick = () => this.close();
@@ -26,12 +25,7 @@ class AssetEditor extends Modal {
 		save.onclick = async () => {
 			save.disabled = true;
 			try {
-				const adapter = this.app.vault.adapter;
-				const current = await adapter.exists(this.path) ? await adapter.read(this.path) : null;
-				if (current !== this.original) throw new Error("File changed. Reopen it before saving.");
-				await adapter.write(this.path, editor.state.sliceDoc());
-				this.close();
-				this.saved();
+				if (await this.saveText(editor.state.sliceDoc())) this.close();
 			} catch (error) { report(error); }
 			finally { save.disabled = false; }
 		};
@@ -54,7 +48,13 @@ export async function renderAsset(app: App, setting: Setting, path: string, save
 			createButton(setting.controlEl, exists ? "Edit" : "Create").onclick = async () => {
 				try {
 					const text = exists ? await adapter.read(path) : null;
-					new AssetEditor(app, path, text, saved).open();
+					new CustomizationEditor(app, path, text ?? (path === "glint.css" ? cssTemplate : jsTemplate), async value => {
+						const current = await adapter.exists(path) ? await adapter.read(path) : null;
+						if (current !== text) throw new Error("File changed. Reopen it before saving.");
+						await adapter.write(path, value);
+						saved();
+						return true;
+					}).open();
 				} catch (error) { report(error); }
 			};
 			return;

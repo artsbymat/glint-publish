@@ -1670,17 +1670,6 @@
 }
 
 /* Settings: keep Save in reach while scrolling the feature switches. */
-.glint-feature-save {
-	position: sticky;
-	bottom: calc(-1 * var(--size-4-12, 48px));
-	z-index: 1;
-}
-
-.glint-feature-save .setting-items {
-	border: 1px solid var(--background-modifier-border-hover);
-	box-shadow: var(--shadow-l);
-}
-
 .glint-settings-row .glint-input {
 	flex: 1 1 180px;
 	min-width: 0;

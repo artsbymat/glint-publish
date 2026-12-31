@@ -182,7 +182,6 @@ describe("setup", () => {
 		contentFolder: "content",
 		pageTitle: "Notes",
 		baseUrl: "owner.github.io/notes",
-		disableExplicitPublish: false,
 		homepage: { path: "index.md", text: "Hello" },
 		confirmReplacement: async () => false,
 	};
@@ -290,7 +289,6 @@ describe("setup", () => {
 			contentFolder: "content",
 			pageTitle: "Notes",
 			baseUrl: "owner.github.io/notes",
-			disableExplicitPublish: false,
 			homepage: { path: "index.md", text: "Hello" },
 			confirmReplacement: async () => false,
 		});
@@ -335,7 +333,6 @@ describe("setup", () => {
 			contentFolder: "content",
 			pageTitle: "Notes",
 			baseUrl: "owner.github.io/notes",
-			disableExplicitPublish: false,
 			homepage: { path: "index.md", text: "Hello" },
 			confirmReplacement: async () => false,
 		});

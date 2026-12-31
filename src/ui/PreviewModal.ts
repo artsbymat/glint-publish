@@ -28,6 +28,7 @@ interface PreviewOptions {
 	review?: boolean;
 	start?: number;
 	onOpenFile?: () => void;
+	readConfiguration?: (path: string) => Uint8Array | undefined;
 }
 
 export class PreviewModal extends PublishScreen {
@@ -90,7 +91,7 @@ export class PreviewModal extends PublishScreen {
 		const { item } = entry;
 		try {
 			if (!isRemovalBucket(item.bucket)) {
-				const bytes = await readLocal(this.app.vault, item.path);
+				const bytes = this.options.readConfiguration?.(item.path) ?? await readLocal(this.app.vault, item.path);
 				if (this.options.review && await gitBlobSha(bytes) !== item.blobSha) {
 					throw new Error("This file changed after selection. Reload the comparison before publishing.");
 				}
@@ -283,7 +284,7 @@ export class PreviewModal extends PublishScreen {
 	}
 
 	private renderActions(el: HTMLElement, item: DiffItem): void {
-		if (assets.has(item.path)) return;
+		if (assets.has(item.path) || this.options.readConfiguration?.(item.path)) return;
 		const hasLocal = Boolean(this.app.vault.getFileByPath(item.path));
 		const liveUrl = item.remoteSha ? this.plugin.publishUrlFor(item.path) : null;
 		const canRestore = Boolean(item.remoteSha) && item.bucket !== "unchanged";

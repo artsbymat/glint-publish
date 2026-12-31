@@ -18,6 +18,14 @@ describe("Start here", () => {
 		expect(changed).toBe(original.replace("'/old'", HOME));
 		expect(inspectNote(changed).change("/old")).toBe(original.replace("'/old'", '"/old"'));
 	});
+	it("marks a new note for publishing and preserves other properties", () => {
+		const body = "\uFEFF# Note\r\n\r\nBody";
+		const marked = inspectNote(body).markForPublish();
+		expect(marked).toBe("\uFEFF---\r\npublish: true\r\n---\r\n" + body.slice(1));
+		expect(inspectNote(marked).markForPublish()).toBe(marked);
+		const existing = "---\n# title comment\ntitle: Test\ntags: [one, two]\n---\nBody";
+		expect(inspectNote(existing).markForPublish()).toBe(existing.replace("\n---\nBody", "\npublish: true\n---\nBody"));
+	});
 	it("rejects malformed and ambiguous frontmatter", () => {
 		expect(() => inspectNote("---\ntitle: [\n---\n")).toThrow();
 		expect(() => inspectNote("---\npermalink: a\npermalink: b\n---")).toThrow();

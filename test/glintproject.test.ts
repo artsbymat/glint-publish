@@ -14,7 +14,7 @@ import {
 const values = { pageTitle: "My notes", baseUrl: "owner.github.io/notes", explicitPublish: false };
 
 describe("glint.config.yaml", () => {
-	it("writes Glint's full default configuration", () => {
+	it("writes Glint's minimal default configuration", () => {
 		const yaml = buildConfigYaml(values, "vault-config");
 		expect(readConfigValues(yaml)).toEqual({
 			...values,
@@ -27,28 +27,15 @@ describe("glint.config.yaml", () => {
 		};
 		expect(parsed.configuration.pageTitle).toBe(values.pageTitle);
 		expect(parsed.configuration.baseUrl).toBe(values.baseUrl);
-		expect(parsed.configuration.theme).toEqual({
-			fontOrigin: "googleFonts",
-			cdnCaching: true,
-			typography: {
-				header: "Plus Jakarta Sans",
-				body: "Inter",
-				code: "JetBrains Mono",
-			},
-			name: "default",
+		expect(parsed.configuration).toEqual({
+			pageTitle: values.pageTitle,
+			locale: "en-US",
+			baseUrl: values.baseUrl,
+			ignorePatterns: ["private", "templates", "vault-config"],
+			theme: { name: "default" },
 		});
-		expect(parsed.configuration.ignorePatterns).toEqual(["private", "templates", "vault-config"]);
-		expect(parsed.configuration.contentIndex).toEqual({
-			enableSiteMap: true,
-			enableRSS: true,
-		});
-		expect(parsed.plugins.explorer).toEqual({
-			enabled: true,
-			layout: { position: "left", priority: 50 },
-		});
-		expect(parsed.layout).toEqual({
-			groups: { toolbar: { priority: 25, direction: "row", gap: "0.5rem" } },
-		});
+		expect(parsed.plugins).toEqual({ "explicit-publish": false });
+		expect(parsed.layout).toBeUndefined();
 	});
 
 	it("updates only the managed keys and keeps comments", () => {

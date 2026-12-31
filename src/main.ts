@@ -24,6 +24,7 @@ import { SiteSettingsService } from "./site/SiteSettingsService";
 import {
 	GlintPublishSettings,
 	clearSession,
+	siteKey,
 	isRepoConfigured,
 	normalizeSettings,
 	syncExcludedFolders,
@@ -230,6 +231,7 @@ export default class GlintPublishPlugin extends Plugin {
 		const filters = this.settings.filters;
 		return JSON.stringify({
 			repo: this.settings.repo,
+			pendingSite: this.settings.pendingSites?.[siteKey(this.settings.repo)],
 			pendingHome: this.settings.pendingHome,
 			customizationRevision: this.customizationRevision,
 			included: filters.included,

@@ -121,6 +121,7 @@ export async function startPreview(options: {
 	version: string;
 	vaultPath: string;
 	config: string;
+	theme?: { name: string; text: string };
 	signal: AbortSignal;
 	onExit: () => void;
 }): Promise<RunningPreview> {
@@ -140,6 +141,11 @@ export async function startPreview(options: {
 
 	try {
 		await writeFile(paths.join(work, "glint.config.yaml"), config);
+		if (options.theme) {
+			const folder = paths.join(work, "themes", options.theme.name);
+			await mkdir(folder, { recursive: true });
+			await writeFile(paths.join(folder, "theme.yaml"), options.theme.text);
+		}
 		for (const [name, destination] of assets) {
 			const source = paths.join(vaultPath, name);
 			const target = paths.join(work, destination);

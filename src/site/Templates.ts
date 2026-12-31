@@ -2,27 +2,27 @@ export const cssTemplate = `/* Glint site styles. Remove the comment marks aroun
    Save, then select glint.css in Publish changes. Values are examples only. */
 
 :root {
-  /* --light: #fdf6e3; */ /* Background */
-  /* --lightgray: #e0dcc7; */ /* Borders */
-  /* --gray: #829181; */ /* Muted text */
-  /* --darkgray: #5c6a72; */ /* Body text */
-  /* --dark: #3d484d; */ /* Headings */
-  /* --secondary: #3a94c5; */ /* Links */
-  /* --tertiary: #35a77c; */ /* Hover */
-  /* --highlight: #3a94c524; */ /* Selection */
-  /* --textHighlight: #dfa00066; */ /* Marked text */
+  /* --color-background: #fdf6e3; */ /* Background */
+  /* --color-border: #e0dcc7; */ /* Borders */
+  /* --color-text-muted: #829181; */ /* Muted text */
+  /* --color-text: #5c6a72; */ /* Body text */
+  /* --color-heading: #3d484d; */ /* Headings */
+  /* --color-accent: #3a94c5; */ /* Links */
+  /* --color-accent-hover: #35a77c; */ /* Hover */
+  /* --color-highlight: #3a94c524; */ /* Selection */
+  /* --color-mark: #dfa00066; */ /* Marked text */
 }
 
 :root[saved-theme="dark"] {
-  /* --light: #2d353b; */ /* Background */
-  /* --lightgray: #475258; */ /* Borders */
-  /* --gray: #859289; */ /* Muted text */
-  /* --darkgray: #d3c6aa; */ /* Body text */
-  /* --dark: #d3c6aa; */ /* Headings */
-  /* --secondary: #7fbbb3; */ /* Links */
-  /* --tertiary: #83c092; */ /* Hover */
-  /* --highlight: #7fbbb324; */ /* Selection */
-  /* --textHighlight: #dbbc7f66; */ /* Marked text */
+  /* --color-background: #2d353b; */ /* Background */
+  /* --color-border: #475258; */ /* Borders */
+  /* --color-text-muted: #859289; */ /* Muted text */
+  /* --color-text: #d3c6aa; */ /* Body text */
+  /* --color-heading: #d3c6aa; */ /* Headings */
+  /* --color-accent: #7fbbb3; */ /* Links */
+  /* --color-accent-hover: #83c092; */ /* Hover */
+  /* --color-highlight: #7fbbb324; */ /* Selection */
+  /* --color-mark: #dbbc7f66; */ /* Marked text */
 }
 
 /* Fonts and component variables. Use fonts available on your site. */
@@ -100,12 +100,11 @@ export const cssTemplate = `/* Glint site styles. Remove the comment marks aroun
 
 export const jsTemplate = `// Glint runs this module on your published site, never in the vault.
 // Select glint.js in Publish changes after saving. Do not include secrets.
-// Run once now and again after navigation. Keep changes safe to repeat.
+// Glint fires nav on the initial render and after internal navigation.
 function updatePage() {
   // const article = document.querySelector("article");
   // if (article) article.classList.add("custom-article");
 }
 
 document.addEventListener("nav", updatePage);
-updatePage();
 `;

@@ -19,6 +19,13 @@ describe("site features", () => {
 		expect(readConfigFeatures(text, "v0.1.11").has("obsidian-plugin-excalidraw")).toBe(true);
 	});
 
+	it("uses the built-in Slides default and can override it", () => {
+		expect(readConfigFeatures(text, "v0.1.15").has("slides")).toBe(false);
+		expect(readConfigFeatures(text, "v0.1.16").get("slides")).toBe(true);
+		const next = updateConfigText(text, { features: new Map([["slides", false]]) });
+		expect(readConfigFeatures(next, "v0.1.16").get("slides")).toBe(false);
+	});
+
 	it("changes only the enabled state", () => {
 		const source = "configuration: {}\nplugins:\n  # keep this\n  graph:\n    enabled: true\n    layout:\n      priority: 25\n  latex: true\n";
 		const next = updateConfigText(source, { features: new Map([["graph", false], ["latex", false], ["obsidian-plugin-excalidraw", true]]) });

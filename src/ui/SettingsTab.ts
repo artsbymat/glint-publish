@@ -1,4 +1,5 @@
-import { renderAsset } from "./Customization";
+import { editTheme } from "./ThemeEditor";
+import { CustomizationEditor, renderAsset } from "./Customization";
 import {
 	App,
 	ConfirmationModal,
@@ -9,9 +10,10 @@ import {
 } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { BUILD_SCRIPT_PATH, CONFIG_PATH, DEFAULT_PAGE_TITLE, GITHUB_WEB, GLINT_APP_SETTINGS_URL, WORKFLOW_PATH } from "../constants";
-import { normalizeFolder, RepoSettings } from "../settings";
+import { normalizeFolder, PendingSite, RepoSettings, siteKey } from "../settings";
 import { SITE_FEATURES, supportsFeature } from "../site/SiteFeatures";
-import type { LoadedConfig } from "../site/SiteSettingsService";
+import { configThemeName, type LoadedConfig } from "../site/SiteSettingsService";
+import { pendingConfigText, readConfigFeatures, readConfigValues, validateConfigDraft } from "../site/GlintProject";
 import { normalizeBaseUrl } from "../utils/paths";
 import { FilterModal } from "./FilterModal";
 import { changeHome, chooseHome, homeStatus } from "./StartHere";
@@ -26,9 +28,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 	private siteError = "";
 	private loadingSite = false;
 	private saving = false;
-	/** Feature switches the user changed but has not saved. */
-	private readonly featureChanges = new Map<string, boolean>();
-	private refreshFeatureSave: (() => void) | null = null;
+	private siteWrites = Promise.resolve();
 
 	constructor(
 		app: App,
@@ -39,7 +39,6 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 
 	hide(): void {
 		super.hide();
-		if (this.featureChanges.size) new Notice("Site features have unsaved changes.");
 		this.site = null;
 		this.siteError = "";
 		this.plugin.refreshPublishTabs();
@@ -106,10 +105,15 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 						},
 					},
 					{
+						name: CONFIG_PATH,
+						desc: "Edit your site configuration and publish it with your other changes.",
+						render: setting => this.renderConfigEditor(setting),
+					},
+					{
 						type: "page",
 						name: "Site features",
-						desc: "Search, graph, Excalidraw and more.",
-						displayValue: () => this.site ? `${[...this.site.features.values()].filter(Boolean).length} on` : "",
+						desc: "Toggle plugins and apply your changes during your next publish.",
+						displayValue: () => this.site ? `${[...this.configFeatures].filter(([key, enabled]) => this.pendingSite.features?.[key] ?? enabled).length} on` : "",
 						items: this.featureGroups(),
 					},
 				],
@@ -117,7 +121,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			{
 				type: "group",
 				heading: "Appearance",
-				items: ([
+				items: [{ name: "Theme", render: (setting: Setting) => this.renderTheme(setting) }, ...([
 					["Custom CSS", "glint.css"], ["Custom JavaScript", "glint.js"], ["Site icon", "glint-icon.png"],
 				] as const).map(([name, path]) => ({
 					name,
@@ -127,7 +131,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 						this.update();
 						new Notice("Saved locally. Select " + path + " in Publish changes.");
 					}),
-				})),
+				}))],
 			},
 			{
 				type: "group",
@@ -232,15 +236,18 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 	getControlValue(key: string): unknown {
 		if (key === "branch" || key === "contentFolder") return this.plugin.settings.repo[key];
 		const feature = SITE_FEATURES.find(({ key: name }) => FEATURE + name === key);
-		return feature ? this.featureChanges.get(feature.key) ?? this.site?.features.get(feature.key) ?? false : "";
+		return feature ? this.pendingSite.features?.[feature.key] ?? this.configFeatures.get(feature.key) ?? false : "";
 	}
 
 	setControlValue(key: string, value: unknown): void {
 		if (key.startsWith(FEATURE)) {
 			const name = key.slice(FEATURE.length);
-			if (this.site?.features.get(name) === value) this.featureChanges.delete(name);
-			else this.featureChanges.set(name, value === true);
-			this.refreshFeatureSave?.();
+			const baseline = this.configFeatures.get(name);
+			if (baseline === undefined || this.saving) return;
+			const features = { ...this.pendingSite.features };
+			if (value === baseline) delete features[name];
+			else features[name] = value === true;
+			void this.saveSite({ features: Object.keys(features).length ? features : undefined }, undefined, false);
 			return;
 		}
 		if (key !== "branch" && key !== "contentFolder") return;
@@ -256,7 +263,6 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 		this.site = null;
 		this.siteError = "";
 		this.accessStatus = "";
-		this.featureChanges.clear();
 	}
 
 	/** Reads the site configuration once each time settings open. */
@@ -282,82 +288,116 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 		this.update();
 	}
 
+	private get configFeatures(): ReadonlyMap<string, boolean> {
+		const draft = this.pendingSite.configDraft;
+		return draft ? readConfigFeatures(draft.text, this.pendingSite.upgrade ?? this.site?.version ?? null)
+			: this.site?.features ?? new Map();
+	}
+
 	private featureGroups(): SettingDefinitionItem[] {
-		const groups = (["Navigation", "Content", "Reading"] as const).map((heading): SettingDefinitionItem => ({
+		const features = this.configFeatures;
+		return (["Navigation", "Content", "Reading"] as const).map((heading): SettingDefinitionItem => ({
 			type: "group",
 			heading,
 			items: SITE_FEATURES.filter(feature => feature.group === heading).map(feature => {
-				const available = this.site?.features.has(feature.key) ?? false;
-				const old = this.site && !supportsFeature(feature, this.site.version);
+				const available = features.has(feature.key);
+				const old = this.site && !supportsFeature(feature, this.pendingSite.upgrade ?? this.site.version);
 				return {
 					name: feature.name,
 					desc: old ? `Needs Glint ${feature.since} or later. Upgrade in Advanced.`
-						: this.site && !available ? `Edit ${CONFIG_PATH} in the repository to change this.` : feature.desc,
+						: this.site && !available ? `Edit ${CONFIG_PATH} to change this.` : feature.desc || undefined,
 					control: { type: "toggle", key: FEATURE + feature.key, disabled: () => !available || this.saving },
 				};
 			}),
 		}));
-		return [...groups, {
-			type: "group",
-			cls: "glint-feature-save",
-			items: [{ name: "Changes", searchable: false, render: (setting) => this.renderFeatureSave(setting) }],
-		}];
 	}
 
-	private renderFeatureSave(setting: Setting): () => void {
-		void this.loadSite();
-		if (this.siteError) {
-			setting.setName("Could not load features").setDesc(this.siteError);
-			createButton(setting.controlEl, "Try again").onclick = () => {
-				this.siteError = "";
-				this.update();
-			};
-			return () => undefined;
-		}
-		const save = createButton(setting.controlEl, "Save", { cta: true });
-		save.onclick = () => void this.saveFeatures();
-		const refresh = (): void => {
-			const count = this.featureChanges.size;
-			setting.setName(!this.site ? "Loading features…" : this.saving ? "Saving…"
-				: count ? `${count} unsaved change${count === 1 ? "" : "s"}` : "No changes");
-			setting.setDesc("Saving updates your site in a few minutes.");
-			save.disabled = !this.site || !count || this.saving;
+	private renderConfigEditor(setting: Setting): void {
+		const button = createButton(setting.controlEl, "Edit");
+		button.onclick = async () => {
+			const repo = { ...this.plugin.settings.repo };
+			const key = siteKey(repo);
+			button.disabled = true;
+			try {
+				const { config } = await this.plugin.siteSettings.loadBuild(repo);
+				const pending = this.plugin.settings.pendingSites?.[key];
+				const outdated = pending?.configDraft && pending.configDraft.base !== config;
+				if (outdated) new Notice("The repository configuration changed. The editor is showing the current version.");
+				const source = pending ? pendingConfigText(config, outdated ? { ...pending, configDraft: undefined } : pending) : config;
+				new CustomizationEditor(this.app, CONFIG_PATH, source, async text => {
+					if (this.plugin.settings.pendingSites?.[key] !== pending) {
+						throw new Error("Local settings changed. Reopen the configuration editor.");
+					}
+					validateConfigDraft(text);
+					if (text === source && !outdated) return true;
+					const keepPalette = pending?.customTheme && pending.themeName === configThemeName(text);
+					return this.saveSite({
+						configDraft: text === config ? undefined : { base: config, text },
+						pageTitle: undefined,
+						baseUrl: undefined,
+						features: undefined,
+						themeName: keepPalette ? pending.themeName : undefined,
+						customTheme: keepPalette ? pending.customTheme : undefined,
+						themePreset: keepPalette ? pending.themePreset : undefined,
+					}, repo);
+				}).open();
+			} catch (error) {
+				new Notice(error instanceof Error ? error.message : String(error));
+			} finally {
+				button.disabled = false;
+			}
 		};
-		this.refreshFeatureSave = refresh;
-		refresh();
-		return () => {
-			if (this.refreshFeatureSave === refresh) this.refreshFeatureSave = null;
-		};
 	}
 
-	private async saveFeatures(): Promise<void> {
-		if (!this.site || !this.featureChanges.size || this.saving) return;
-		const changes = new Map(this.featureChanges);
-		if (!await this.saveSite({ features: changes })) return;
-		for (const [key, enabled] of changes) this.site?.features.set(key, enabled);
-		this.featureChanges.clear();
-		this.update();
+	private get pendingSite(): PendingSite {
+		return this.plugin.settings.pendingSites?.[siteKey(this.plugin.settings.repo)] ?? {};
 	}
 
-	/** Commits the values and follows the build they start. */
-	private async saveSite(values: Parameters<GlintPublishPlugin["siteSettings"]["save"]>[1]): Promise<boolean> {
-		const repo = { ...this.plugin.settings.repo };
-		this.saving = true;
-		this.update();
+	private async saveSite(values: PendingSite, repo = this.plugin.settings.repo, notify = true): Promise<boolean> {
+		const key = siteKey(repo);
+		const pending = this.plugin.settings.pendingSites ??= {};
+		const previous = pending[key];
+		const next = { ...previous, ...values };
+		if (Object.values(next).some(value => value !== undefined)) pending[key] = next;
+		else delete pending[key];
+		if (notify) this.saving = true;
+		const write = this.siteWrites.then(() => this.plugin.saveSettings());
+		this.siteWrites = write.catch(() => undefined);
 		try {
-			const sha = await this.plugin.siteSettings.save(repo, values);
+			await write;
 			this.plugin.invalidateReviewCache();
-			this.plugin.buildWatcher.watch(repo.owner, repo.name, sha, WORKFLOW_PATH);
-			new Notice("Saved. Your site will update in a few minutes.");
+			this.plugin.refreshPublishTabs();
+			if (notify) new Notice("Saved locally. Select glint.config.yaml in Publish changes.");
 			return true;
 		} catch (error) {
+			if (pending[key] === next || pending[key] === undefined) {
+				if (previous) pending[key] = previous;
+				else delete pending[key];
+			}
 			this.plugin.log.error("settings failed", error);
 			new Notice(error instanceof Error ? error.message : String(error));
 			return false;
 		} finally {
-			this.saving = false;
+			if (notify) this.saving = false;
 			this.update();
 		}
+	}
+
+	private renderTheme(setting: Setting): void {
+		const button = createButton(setting.controlEl, "Edit theme");
+		button.disabled = !this.site || this.saving;
+		button.onclick = async () => {
+			const repo = { ...this.plugin.settings.repo };
+			try {
+				const site = await this.plugin.siteSettings.loadBuild(repo);
+				const name = configThemeName(pendingConfigText(site.config, this.pendingSite));
+				const source = this.pendingSite.customTheme ?? await site.loadTheme(name);
+				const preset = this.pendingSite.themePreset ?? this.plugin.settings.themePresets?.[siteKey(repo)];
+				editTheme(this.app, name, source, preset, values => this.saveSite(values, repo));
+			} catch (error) {
+				new Notice(error instanceof Error ? error.message : String(error));
+			}
+		};
 	}
 
 	private renderPreview(setting: Setting, preview: GlintPublishPlugin["sitePreview"]): (() => void) | void {
@@ -462,18 +502,10 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 				.setContent(
 					(upgradeScript ? `Your site now uses ${build.version}. ` : "") +
 					(build.migrate ? "This also updates the build script and workflow on GitHub. " : "") +
-					"Your site will update in a few minutes.",
+					"Review and publish this upgrade in Publish changes.",
 				);
 			modal.addButton((button) => button.setButtonText(upgradeScript ? "Upgrade" : "Update").setCta().onClick(async () => {
-				try {
-					const sha = await this.plugin.siteSettings.upgradeBuildVersion(repo, build.remote.baseCommitSha, targetVersion);
-					this.plugin.invalidateReviewCache();
-					this.plugin.buildWatcher.watch(repo.owner, repo.name, sha, WORKFLOW_PATH);
-					new Notice("Saved. Your site will update in a few minutes.");
-				} catch (error) {
-					this.plugin.log.error("settings failed", error);
-					new Notice(error instanceof Error ? error.message : String(error));
-				}
+				await this.saveSite({ upgrade: targetVersion }, repo);
 			}));
 			modal.addCancelButton("Cancel");
 			modal.open();
@@ -485,7 +517,8 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 
 	private renderSiteText(setting: Setting, key: "pageTitle" | "baseUrl", label: string): void {
 		setting.settingEl.addClass("glint-settings-row");
-		const current = this.site?.[key] ?? this.plugin.settings.siteCache?.[key] ?? "";
+		const draft = this.pendingSite.configDraft;
+		const current = this.pendingSite[key] ?? (draft ? readConfigValues(draft.text)?.[key] : undefined) ?? this.site?.[key] ?? this.plugin.settings.siteCache?.[key] ?? "";
 		const input = setting.controlEl.createEl("input", { cls: "glint-input", attr: { type: "text", "aria-label": label } });
 		input.value = current;
 		input.disabled = !this.site || this.saving;
@@ -499,11 +532,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 				new Notice("Enter a valid site address without spaces.");
 				return;
 			}
-			if (!await this.saveSite({ [key]: value })) return;
-			if (this.site) this.site[key] = value;
-			this.plugin.settings.siteCache = { ...this.plugin.settings.siteCache, [key]: value };
-			await this.plugin.saveSettings();
-			this.update();
+			await this.saveSite({ [key]: value });
 		};
 	}
 

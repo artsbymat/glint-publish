@@ -43,5 +43,16 @@ export function inspectNote(text: string) {
 		const insert = opening ? entry : "---" + newline + entry + "---" + newline;
 		return text.slice(0, start) + insert + text.slice(start);
 	}
-	return { permalink, fields, change };
+	function markForPublish(): string {
+		if (fields.publish === true) return text;
+		if (closing && !doc.has("publish") && !(isMap(doc.contents) && doc.contents.flow)) {
+			const offset = start + closing.index;
+			return text.slice(0, offset) + "publish: true" + newline + text.slice(offset);
+		}
+		doc.set("publish", true);
+		const updated = doc.toString().replace(/\n/g, newline);
+		return closing ? text.slice(0, start) + updated + text.slice(start + closing.index)
+			: text.slice(0, bom) + "---" + newline + updated + "---" + newline + text.slice(bom);
+	}
+	return { permalink, fields, change, markForPublish };
 }

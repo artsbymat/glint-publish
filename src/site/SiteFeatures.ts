@@ -11,7 +11,7 @@ export interface SiteFeature {
 	since?: string;
 }
 
-/** Features that are safe to switch without further setup. Core and privacy plugins are left out on purpose. */
+/** Built-in switches and their defaults when omitted from the site configuration. */
 export const SITE_FEATURES: readonly SiteFeature[] = [
 	{ key: "search", name: "Search", desc: "Find pages by title and text.", group: "Navigation", on: true },
 	{ key: "explorer", name: "Explorer", desc: "Folder list in the sidebar.", group: "Navigation", on: true },
@@ -28,6 +28,33 @@ export const SITE_FEATURES: readonly SiteFeature[] = [
 	{ key: "tag-list", name: "Tag list", desc: "Show tags below the title.", group: "Content", on: false },
 	{ key: "darkmode", name: "Dark mode", desc: "Button to switch light and dark.", group: "Reading", on: true },
 	{ key: "reader-mode", name: "Reader mode", desc: "Button to hide the sidebars.", group: "Reading", on: true },
+	{ key: "alias-redirects", name: "Alias redirects", desc: "", group: "Content", on: true },
+	{ key: "article-title", name: "Article title", desc: "", group: "Reading", on: true },
+	{ key: "cname", name: "CNAME", desc: "", group: "Content", on: true },
+	{ key: "comments", name: "Comments", desc: "", group: "Reading", on: false },
+	{ key: "content-meta", name: "Content meta", desc: "", group: "Reading", on: true },
+	{ key: "content-page", name: "Content page", desc: "", group: "Content", on: true },
+	{ key: "created-modified-date", name: "Created modified date", desc: "", group: "Content", on: true },
+	{ key: "description", name: "Description", desc: "", group: "Content", on: true },
+	{ key: "encrypted-pages", name: "Encrypted pages", desc: "", group: "Content", on: true },
+	{ key: "explicit-publish", name: "Explicit publish", desc: "", group: "Content", on: false },
+	{ key: "favicon", name: "Favicon", desc: "", group: "Content", on: true },
+	{ key: "folder-page", name: "Folder page", desc: "", group: "Content", on: true },
+	{ key: "fonts", name: "Fonts", desc: "", group: "Reading", on: false },
+	{ key: "footer", name: "Footer", desc: "", group: "Content", on: true },
+	{ key: "github-flavored-markdown", name: "GitHub Flavored Markdown", desc: "", group: "Content", on: true },
+	{ key: "hard-line-breaks", name: "Hard line breaks", desc: "", group: "Content", on: false },
+	{ key: "obsidian-flavored-markdown", name: "Obsidian Flavored Markdown", desc: "", group: "Content", on: true },
+	{ key: "og-image", name: "Social preview image", desc: "", group: "Content", on: true },
+	{ key: "page-title", name: "Page title", desc: "", group: "Content", on: true },
+	{ key: "reading-order", name: "Reading order", desc: "", group: "Content", on: false },
+	{ key: "remove-draft", name: "Remove draft", desc: "", group: "Content", on: false },
+	{ key: "short-permalinks", name: "Short permalinks", desc: "", group: "Content", on: true },
+	{ key: "slides", name: "Slides", desc: "", group: "Reading", on: true, since: "v0.1.16" },
+	{ key: "spacer", name: "Spacer", desc: "", group: "Content", on: true },
+	{ key: "syntax-highlighting", name: "Syntax highlighting", desc: "", group: "Reading", on: true },
+	{ key: "tag-page", name: "Tag page", desc: "", group: "Content", on: true },
+	{ key: "unlisted-pages", name: "Unlisted pages", desc: "", group: "Content", on: true },
 ];
 
 const PREFIX = "@quartz-community/";
@@ -35,7 +62,7 @@ const PREFIX = "@quartz-community/";
 function pluginPath(document: Document, key: string): (string | number)[] | null {
 	const plugins = document.get("plugins", true);
 	if (isMap(plugins)) return ["plugins", plugins.has(PREFIX + key) ? PREFIX + key : key];
-	if (!isSeq(plugins)) return null;
+	if (!isSeq(plugins)) return plugins == null ? ["plugins", key] : null;
 	const index = plugins.items.findIndex(entry => isMap(entry) && [key, PREFIX + key].includes(String(entry.get("source"))));
 	return index < 0 ? null : ["plugins", index];
 }

@@ -1,6 +1,8 @@
 import { ConfirmationModal, FileSystemAdapter, Menu, Notice } from "obsidian";
 import type GlintPublishPlugin from "../main";
-import { buildPreviewConfig } from "../site/GlintProject";
+import { siteKey } from "../settings";
+import { configThemeName } from "../site/SiteSettingsService";
+import { buildPreviewConfig, pendingConfigText } from "../site/GlintProject";
 import type { RunningPreview } from "../site/LocalGlint";
 import { StatusBarView } from "./StatusBar";
 import { openExternal } from "./kit";
@@ -9,6 +11,7 @@ import { openExternal } from "./kit";
 export class SitePreview {
 	private abort: AbortController | null = null;
 	private running: RunningPreview | null = null;
+	private configKey = "";
 	private statusEl: HTMLElement | null = null;
 	onChange: (() => void) | null = null;
 
@@ -19,15 +22,20 @@ export class SitePreview {
 	}
 
 	async open(): Promise<void> {
+		const settings = this.plugin.settings;
+		const configKey = JSON.stringify([settings.repo, settings.pendingSites?.[siteKey(settings.repo)], settings.siteCache, settings.filters.excluded]);
 		if (this.running) {
-			openExternal(this.running.url);
-			return;
+			if (this.configKey === configKey) {
+				openExternal(this.running.url);
+				return;
+			}
+			this.stop();
 		}
 		if (this.abort) {
 			new Notice("The preview is still being built.");
 			return;
 		}
-		const { app, api, log, settings, siteSettings } = this.plugin;
+		const { app, api, log, siteSettings } = this.plugin;
 		if (!this.plugin.isLoggedIn || !this.plugin.isSiteConfigured) {
 			this.plugin.openOnboarding();
 			return;
@@ -38,7 +46,11 @@ export class SitePreview {
 		this.changed();
 		try {
 			const site = await siteSettings.loadBuild(settings.repo);
-			const version = site.version ?? await api.getLatestGlintVersion();
+			const pending = settings.pendingSites?.[siteKey(settings.repo)];
+			const config = pending ? pendingConfigText(site.config, pending) : site.config;
+			const themeName = configThemeName(config);
+			const theme = pending?.customTheme ?? await site.loadTheme(themeName);
+			const version = pending?.upgrade ?? site.version ?? await api.getLatestGlintVersion();
 			// Node modules do not exist on mobile, so this loads only when it is used.
 			const glint = await import("../site/LocalGlint");
 			if (!glint.isInstalled(version)) {
@@ -54,7 +66,8 @@ export class SitePreview {
 			const running = await glint.startPreview({
 				version,
 				vaultPath: adapter.getBasePath(),
-				config: buildPreviewConfig(site.config, [...settings.filters.excluded, app.vault.configDir]),
+				theme: theme === undefined ? undefined : { name: themeName, text: theme },
+				config: buildPreviewConfig(config, [...settings.filters.excluded, app.vault.configDir]),
 				signal: abort.signal,
 				onExit: () => {
 					this.running = null;
@@ -66,6 +79,7 @@ export class SitePreview {
 			// It can become ready in the same moment it is cancelled.
 			abort.signal.throwIfAborted();
 			this.running = running;
+			this.configKey = configKey;
 			log.add("site preview ready");
 			openExternal(running.url);
 		} catch (error) {

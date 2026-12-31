@@ -1,4 +1,5 @@
-import { readFeatures, writeFeatures } from "./SiteFeatures";
+import type { PendingSite } from "../settings";
+import { readFeatures, SITE_FEATURES, writeFeatures } from "./SiteFeatures";
 import { isMap, isSeq, parseDocument, stringify, type Document } from "yaml";
 import { BUILD_SCRIPT_PATH, CONFIG_PATH, WORKFLOW_PATH } from "../constants";
 import { isDotPath } from "../utils/paths";
@@ -32,82 +33,12 @@ function defaultConfig(values: GlintConfigValues, configDir?: string): object {
 	return {
 		configuration: {
 			pageTitle: values.pageTitle,
-			pageTitleSuffix: "",
-			enableSPA: true,
-			enablePopovers: true,
-			analytics: { provider: "plausible" },
 			locale: "en-US",
 			baseUrl: values.baseUrl,
 			ignorePatterns: ["private", "templates", ...(configDir ? [configDir] : [])],
-			theme: {
-				fontOrigin: "googleFonts",
-				cdnCaching: true,
-				typography: {
-					header: "Plus Jakarta Sans",
-					body: "Inter",
-					code: "JetBrains Mono",
-				},
-				name: "default",
-			},
-			links: { markdownLinkResolution: "shortest" },
-			contentIndex: { enableSiteMap: true, enableRSS: true },
-			assets: { webp: false },
+			theme: { name: "default" },
 		},
-		plugins: {
-			"created-modified-date": true,
-			"syntax-highlighting": true,
-			"obsidian-flavored-markdown": true,
-			"github-flavored-markdown": true,
-			"table-of-contents": { enabled: true, layout: { position: "right", priority: 10 } },
-			description: true,
-			latex: true,
-			"explicit-publish": values.explicitPublish,
-			"unlisted-pages": true,
-			"encrypted-pages": true,
-			"alias-redirects": true,
-			"short-permalinks": true,
-			favicon: true,
-			"og-image": true,
-			cname: true,
-			"canvas-page": true,
-			"content-page": true,
-			"folder-page": true,
-			"tag-page": true,
-			explorer: { enabled: true, layout: { position: "left", priority: 50 } },
-			graph: { enabled: true, layout: { position: "right", priority: 25 } },
-			search: {
-				enabled: true,
-				layout: {
-					position: "left",
-					priority: 20,
-					group: "toolbar",
-					groupOptions: { grow: true },
-				},
-			},
-			backlinks: { enabled: true, layout: { position: "right", priority: 40 } },
-			"article-title": true,
-			"content-meta": true,
-			"tag-list": false,
-			"page-title": { enabled: true, layout: { position: "left", priority: 10 } },
-			darkmode: {
-				enabled: true,
-				layout: { position: "left", priority: 30, group: "toolbar" },
-			},
-			"reader-mode": {
-				enabled: true,
-				layout: { position: "left", priority: 35, group: "toolbar" },
-			},
-			breadcrumbs: true,
-			comments: false,
-			footer: true,
-			"recent-notes": false,
-			spacer: true,
-			"bases-page": true,
-			"note-properties": true,
-		},
-		layout: {
-			groups: { toolbar: { priority: 25, direction: "row", gap: "0.5rem" } },
-		},
+		plugins: { "explicit-publish": values.explicitPublish },
 	};
 }
 
@@ -175,12 +106,13 @@ export function ignorePatternFolders(patterns: readonly string[]): string[] {
 
 export function updateConfigText(
 	text: string,
-	values: Partial<Pick<GlintConfigValues, "pageTitle" | "baseUrl">> & { disableExplicitPublish?: boolean; features?: ReadonlyMap<string, boolean> },
+	values: Partial<Pick<GlintConfigValues, "pageTitle" | "baseUrl">> & { themeName?: string; disableExplicitPublish?: boolean; features?: ReadonlyMap<string, boolean> },
 ): string {
 	const document = parseDocument(text);
 	if (document.errors.length > 0) throw new Error("glint.config.yaml is not valid YAML.");
 	if (values.pageTitle !== undefined) document.setIn(["configuration", "pageTitle"], values.pageTitle);
 	if (values.baseUrl !== undefined) document.setIn(["configuration", "baseUrl"], values.baseUrl);
+	if (values.themeName !== undefined) document.setIn(["configuration", "theme", "name"], values.themeName);
 	if (values.features) writeFeatures(document, values.features);
 	if (values.disableExplicitPublish) {
 		const path = explicitPublishPath(document) ?? (document.has("plugins") ? null : ["plugins", "explicit-publish"]);
@@ -303,4 +235,56 @@ export function setupFiles(
 
 function shellQuote(value: string): string {
 	return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Converts legacy plugin names and list entries to the current mapping. */
+export function migrateConfig(text: string): string {
+	const document = parseDocument(text);
+	if (document.errors.length) throw new Error("glint.config.yaml is not valid YAML.");
+	const plugins = document.get("plugins", true);
+	if (!isMap(plugins) && !isSeq(plugins)) return text;
+	const list = isSeq(plugins);
+	const entries = list ? plugins.items.flatMap(node => {
+		if (!isMap(node)) return [];
+		const { source, ...fields } = node.toJSON() as Record<string, unknown>;
+		return typeof source === "string" ? [[source, { enabled: false, order: 50, ...fields }] as const] : [];
+	}) : Object.entries(plugins.toJSON() as Record<string, unknown>);
+	const next = new Map<string, unknown>();
+	for (const [source, value] of entries) {
+		const key = source.replace(/^@quartz-community\//, "");
+		if (key === "crawl-links" || key === "content-index") {
+			const configurationKey = key === "crawl-links" ? "links" : "contentIndex";
+			if (typeof value === "object" && value && "options" in value &&
+				!document.hasIn(["configuration", configurationKey])) {
+				document.setIn(["configuration", configurationKey], value.options);
+			}
+			continue;
+		}
+		next.set(key, value);
+	}
+	if (list) {
+		for (const feature of SITE_FEATURES) {
+			if (feature.on && !feature.since && !next.has(feature.key)) next.set(feature.key, false);
+		}
+	}
+	if (!list && entries.length === next.size && entries.every(([key]) => next.has(key))) return text;
+	document.set("plugins", document.createNode(Object.fromEntries(next)));
+	return document.toString();
+}
+
+export function pendingConfigText(remote: string, pending: PendingSite): string {
+	let text = pending.configDraft?.text ?? remote;
+	if (pending.upgrade && pending.upgrade.localeCompare("v0.1.16", "en", { numeric: true }) >= 0) {
+		text = migrateConfig(text);
+	}
+	const features = new Map(Object.entries(pending.features ?? {}));
+	return pending.pageTitle !== undefined || pending.baseUrl !== undefined || pending.themeName !== undefined || features.size
+		? updateConfigText(text, { ...pending, features }) : text;
+}
+
+export function validateConfigDraft(text: string): void {
+	const document = parseDocument(text);
+	if (document.errors.length || !isMap(document.contents)) {
+		throw new Error(document.errors[0]?.message ?? "Enter a YAML configuration mapping.");
+	}
 }

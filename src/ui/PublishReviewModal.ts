@@ -29,6 +29,8 @@ export class PublishReviewModal extends PublishScreen {
 		private readonly items: DiffItem[],
 		private readonly onPublish: () => Promise<void>,
 		homepage: ReadonlySet<string> = new Set(),
+		private readonly readConfiguration?: (path: string) => Uint8Array | undefined,
+		private readonly onDismiss?: () => void,
 	) {
 		super(app);
 		const rest = items.filter(item => !homepage.has(item.path));
@@ -64,6 +66,7 @@ export class PublishReviewModal extends PublishScreen {
 	}
 
 	onClose(): void {
+		this.onDismiss?.();
 		this.contentEl.empty();
 	}
 
@@ -110,10 +113,10 @@ export class PublishReviewModal extends PublishScreen {
 		const label = row.createDiv({ cls: "glint-file-label" });
 		label.createSpan({ cls: "glint-row-name", text: baseName(item.path) });
 		const target = assets.get(item.path);
-		const detail = target ? `→ ${target}` : parentFolder(item.path);
+		const detail = this.readConfiguration?.(item.path) ? item.reason : target ? `→ ${target}` : parentFolder(item.path);
 		if (detail) label.createSpan({ cls: "glint-row-path", text: detail });
 		setIcon(row.createSpan({ cls: "glint-section-caret" }), "chevron-right");
-		const open = () => new PreviewModal(this.app, this.plugin, this.repo, this.ordered, { review: true, start: position }).open(this.view);
+		const open = () => new PreviewModal(this.app, this.plugin, this.repo, this.ordered, { review: true, start: position, readConfiguration: this.readConfiguration }).open(this.view);
 		row.onclick = open;
 		row.onkeydown = event => {
 			if (event.key !== "Enter" && event.key !== " ") return;

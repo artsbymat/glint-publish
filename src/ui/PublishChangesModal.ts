@@ -4,12 +4,13 @@ import { PublishSelection } from "../publish/PublishSelection";
 import { homepageChanges, pendingHomepageUploads } from "../publish/HomepageChanges";
 import { isRemovalBucket } from "../publish/PublishPlan";
 import { PublishScreen } from "./PublishView";
+import { inspectNote } from "../site/Homepage";
 import { homeStatus } from "./StartHere";
 import { App, ConfirmationModal, Menu, Notice, TFile, debounce, setIcon, setTooltip } from "obsidian";
 import type GlintPublishPlugin from "../main";
-import { DEFAULT_COMMIT_MESSAGE, WORKFLOW_PATH } from "../constants";
+import { CONFIG_PATH, DEFAULT_COMMIT_MESSAGE, WORKFLOW_PATH } from "../constants";
 import { gitBlobSha } from "../publish/BlobHash";
-import type { RepoSettings } from "../settings";
+import { siteKey, type RepoSettings } from "../settings";
 import { buildPhaseLabel, BuildState } from "../publish/BuildStatus";
 import {
 	Bucket,
@@ -68,9 +69,13 @@ export class PublishChangesModal extends PublishScreen {
 	private phase: Phase = "loading";
 	private budget: DiffBudget | null = null;
 	private remote: RemoteContent | null = null;
+	private configChanges?: Awaited<ReturnType<GlintPublishPlugin["siteSettings"]["prepareChanges"]>>;
+	private readConfiguration = (path: string) => path === CONFIG_PATH ? this.configChanges?.upserts[0]?.bytes : undefined;
 	private selection = new PublishSelection();
 	private get selected() { return this.selection.paths; }
 	private resolvingLinks = 0;
+	private reviewOpen = false;
+	private noteWrites = Promise.resolve();
 	private reviewKey = "";
 	private reviewedRepo: RepoSettings | null = null;
 	private restoreSelection: { items: readonly DiffItem[]; manual: ReadonlySet<string> } | null = null;
@@ -174,7 +179,9 @@ export class PublishChangesModal extends PublishScreen {
 		this.reviewedRepo = repo;
 		const cacheKey = this.plugin.reviewCacheKey();
 		this.reviewKey = cacheKey;
-		const cached = this.plugin.reviewCache;
+		const pending = this.plugin.settings.pendingSites?.[siteKey(repo)];
+		this.configChanges = undefined;
+		const cached = pending ? null : this.plugin.reviewCache;
 		try {
 			const snapshotKey = cacheKey + await assetKey(this.app.vault);
 			if (cached && cached.key === snapshotKey && !this.restoreSelection &&
@@ -183,8 +190,8 @@ export class PublishChangesModal extends PublishScreen {
 				this.applyBudget(cached.remote, cached.budget, new Set(cached.selected));
 				const quickReview = this.quickPath ? await this.prepareQuickSelection() : false;
 				if (!quickReview) await this.selectDefaultLinks();
-				this.finishReview(cached.budget);
-				if (quickReview && !this.destroyed) this.openReview();
+				if (!await this.finishCurrentReview(cached.budget, cacheKey, quickReview)) return;
+				if (quickReview && !this.destroyed) void this.openReview();
 				return;
 			}
 			this.remote = await fetchRemoteContent(
@@ -204,11 +211,25 @@ export class PublishChangesModal extends PublishScreen {
 				this.loadRatio = ratio;
 				this.renderLoadingText();
 			});
+			if (pending) {
+				if (this.remote.files.has(CONFIG_PATH) || scan.files.some(file => file.path === CONFIG_PATH)) {
+					throw new Error(`Rename the vault file ${CONFIG_PATH} before publishing site settings.`);
+				}
+				this.configChanges = await this.plugin.siteSettings.prepareChanges(repo, this.remote, pending);
+			}
 			const budget = classifyFiles({
 				local: scan.files,
 				remote: this.remote.files.values(),
 				referenced: scan.referenced,
 			});
+			const bytes = this.readConfiguration(CONFIG_PATH);
+			if (bytes) {
+				budget.changed.unshift({
+					path: CONFIG_PATH, bucket: "changed", kind: "attachment", resolved: "candidate",
+					defaultChecked: false, blobSha: await gitBlobSha(bytes), remoteSha: this.remote.config?.sha,
+					reason: pending?.upgrade ? `Includes Glint ${pending.upgrade}` : pending?.themeName ? `Theme: ${pending.themeName}` : "Site settings",
+				});
+			}
 			const defaults = defaultSelection(budget);
 			for (const path of pendingHomepageUploads(budget, this.plugin.settings.pendingHome)) defaults.add(path);
 			const restoring = this.restoreSelection;
@@ -255,8 +276,8 @@ export class PublishChangesModal extends PublishScreen {
 				if (dropped.length || added.length) new Notice("Selection updated. " + dropped.length +
 					" deselected, " + added.length + " added. Review the list before publishing.");
 			}
-			this.finishReview(budget);
-			if (quickReview && !this.destroyed) this.openReview();
+			if (!await this.finishCurrentReview(budget, cacheKey, quickReview)) return;
+			if (quickReview && !this.destroyed) void this.openReview();
 		} catch (error) {
 			const status =
 				typeof error === "object" && error !== null && "status" in error
@@ -272,6 +293,23 @@ export class PublishChangesModal extends PublishScreen {
 					: String(error);
 			this.render();
 		}
+	}
+
+	private async finishCurrentReview(budget: DiffBudget, key: string, quickReview: boolean): Promise<boolean> {
+		if (this.destroyed) return false;
+		if (key !== this.plugin.reviewCacheKey()) {
+			if (quickReview) {
+				const items = [...this.selected].flatMap(path => {
+					const item = findItem(budget, path);
+					return item ? [item] : [];
+				});
+				this.restoreSelection = { items, manual: new Set(this.selection.manual) };
+			}
+			await this.loadReview(true);
+			return false;
+		}
+		this.finishReview(budget);
+		return true;
 	}
 
 	private finishReview(budget: DiffBudget): void {
@@ -555,7 +593,7 @@ export class PublishChangesModal extends PublishScreen {
 		if (!this.view) createButton(footer, "Cancel").onclick = () => this.close();
 		const publish = createButton(footer, this.view ? "Review" : "Review and publish", { cta: true });
 		publish.disabled = this.selectedCount === 0 || this.resolvingLinks > 0;
-		publish.addEventListener("click", () => this.openReview());
+		publish.addEventListener("click", () => void this.openReview());
 		this.publishButtonEl = publish;
 	}
 
@@ -575,7 +613,10 @@ export class PublishChangesModal extends PublishScreen {
 	private selectPaths(paths: string[], next: boolean): void {
 		const apply = () => {
 			for (const path of paths) this.selection.set(path, next);
-			if (next) void this.updateLinkedSelection(() => this.selectAndRevealAttachments(paths));
+			if (next) void this.updateLinkedSelection(async () => {
+				await this.markNewNotes(paths);
+				await this.selectAndRevealAttachments(paths.filter(path => this.selected.has(path)));
+			});
 			else this.refreshSelection();
 		};
 		const added = next ? paths.filter(path => !this.selected.has(path)).length : 0;
@@ -591,12 +632,55 @@ export class PublishChangesModal extends PublishScreen {
 		modal.open();
 	}
 
+	private markNewNotes(paths: readonly string[]): Promise<void> {
+		const write = this.noteWrites.then(() => this.writePublishProperties(paths));
+		this.noteWrites = write.catch(() => undefined);
+		return write;
+	}
+
+	private async writePublishProperties(paths: readonly string[]): Promise<void> {
+		for (const path of paths) {
+			if (this.destroyed || this.phase !== "review") return;
+			if (!this.selected.has(path) || !isMarkdownPath(path) || !this.budget) continue;
+			const item = findItem(this.budget, path);
+			if (item?.bucket !== "new") continue;
+			const file = this.app.vault.getFileByPath(path);
+			try {
+				if (!file) throw new Error(path + " is no longer in the vault.");
+				const bytes = new Uint8Array(await this.app.vault.readBinary(file));
+				if (await gitBlobSha(bytes) !== item.blobSha) {
+					throw new Error(path + " changed. Refresh the publish list and try again.");
+				}
+				const before = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+				const updated = inspectNote(before).markForPublish();
+				if (updated === before) continue;
+				await this.app.vault.process(file, current => {
+					if (file.path !== path || current !== before) throw new Error(path + " changed. Refresh the publish list and try again.");
+					return updated;
+				});
+				item.blobSha = await gitBlobSha(new TextEncoder().encode(updated));
+				this.plugin.invalidateReviewCache();
+			} catch (error) {
+				this.selection.set(path, false);
+				new Notice(error instanceof Error ? error.message : String(error));
+			}
+		}
+	}
+
 	private homepageGroup(budget: DiffBudget, status = homeStatus(this.plugin)) {
 		return homepageChanges(budget, this.plugin.settings.pendingHome, status.path, status.conflict,
 			this.plugin.settings.firstPublish);
 	}
 
-	private openReview(): void {
+	private async openReview(): Promise<void> {
+		if (this.reviewOpen || this.resolvingLinks > 0) return;
+		await this.updateLinkedSelection(() => this.markNewNotes([...this.selected]));
+		if (this.destroyed || this.phase !== "review" || this.reviewOpen) return;
+		if (this.reviewKey !== this.plugin.reviewCacheKey()) {
+			await this.loadReview(true);
+			if (this.reviewKey === this.plugin.reviewCacheKey() && this.phase === "review") await this.openReview();
+			return;
+		}
 		const budget = this.budget;
 		const remote = this.remote;
 		if (!budget || !remote || this.resolvingLinks > 0) return;
@@ -628,7 +712,15 @@ export class PublishChangesModal extends PublishScreen {
 			}
 		}
 		const manual = new Set(this.selection.manual);
-		new PublishReviewModal(this.app, this.plugin, repo, items, () => this.publish(items, repo, remote, key, manual), home.paths).open(this.view);
+		const configuration = items.some(item => item.path === CONFIG_PATH) ? this.configChanges : undefined;
+		const bytes = configuration?.upserts[0]?.bytes;
+		this.reviewOpen = true;
+		new PublishReviewModal(
+			this.app, this.plugin, repo, items,
+			() => this.publish(items, repo, remote, key, manual, configuration),
+			home.paths, path => path === CONFIG_PATH ? bytes : undefined,
+			() => { this.reviewOpen = false; },
+		).open(this.view);
 	}
 
 	private revealPaths(bucket: Bucket, paths: readonly string[]): void {
@@ -680,13 +772,13 @@ export class PublishChangesModal extends PublishScreen {
 		this.tree.keepSelected(this.selected);
 		body.empty();
 		let visibleSections = 0;
-		const custom = this.tree.filterItems([...budget.changed, ...budget.new].filter(item => assets.has(item.path)));
+		const custom = this.tree.filterItems([...budget.changed, ...budget.new].filter(item => (item.path === CONFIG_PATH && this.configChanges || assets.has(item.path))));
 		if (custom.length) {
 			this.renderSection(body, { bucket: "changed", title: "Site customization", custom: true }, custom);
 			visibleSections++;
 		}
 		for (const section of SECTIONS) {
-			const items = isRemovalBucket(section.bucket) ? budget[section.bucket] : budget[section.bucket].filter(item => !assets.has(item.path));
+			const items = isRemovalBucket(section.bucket) ? budget[section.bucket] : budget[section.bucket].filter(item => !(item.path === CONFIG_PATH && this.configChanges || assets.has(item.path)));
 			if (items.length === 0) continue;
 			const matched = this.tree.filterItems(items);
 			if (matched.length === 0) continue;
@@ -943,7 +1035,10 @@ export class PublishChangesModal extends PublishScreen {
 			(next) => {
 				this.selection.set(item.path, next);
 				if (next) {
-					void this.updateLinkedSelection(() => this.selectAndRevealAttachments([item.path]));
+					void this.updateLinkedSelection(async () => {
+						await this.markNewNotes([item.path]);
+						if (this.selected.has(item.path)) await this.selectAndRevealAttachments([item.path]);
+					});
 				} else this.refreshSelection();
 			},
 			false,
@@ -976,7 +1071,7 @@ export class PublishChangesModal extends PublishScreen {
 		};
 		label.onclick = () => this.preview(item);
 		// The menu would only repeat what selecting the name does.
-		if (assets.has(item.path) && !removal) {
+		if ((item.path === CONFIG_PATH && this.configChanges || assets.has(item.path)) && !removal) {
 			row.append(checkbox);
 			return;
 		}
@@ -1001,6 +1096,7 @@ export class PublishChangesModal extends PublishScreen {
 				? "Referenced by a selected file"
 				: item.bucket === "unchanged" ? undefined
 				// This section mixes both kinds, so its title does not tell them apart.
+				: item.path === CONFIG_PATH && this.configChanges ? item.reason
 				: assets.has(item.path) && !isRemovalBucket(item.bucket) ? (item.bucket === "new" ? "New" : "Changed")
 				: item.reason;
 		el.setText(reason ?? "");
@@ -1009,7 +1105,7 @@ export class PublishChangesModal extends PublishScreen {
 
 	private preview(item: DiffItem): void {
 		if (!this.reviewedRepo) return;
-		new PreviewModal(this.app, this.plugin, this.reviewedRepo, [item], { onOpenFile: () => this.close() }).open(this.view);
+		new PreviewModal(this.app, this.plugin, this.reviewedRepo, [item], { onOpenFile: () => this.close(), readConfiguration: this.readConfiguration }).open(this.view);
 	}
 
 	private showRowMenu(item: DiffItem, event: MouseEvent): void {
@@ -1022,7 +1118,7 @@ export class PublishChangesModal extends PublishScreen {
 					this.render();
 				}));
 		}
-		if (assets.has(item.path)) {
+		if ((item.path === CONFIG_PATH && this.configChanges || assets.has(item.path))) {
 			menu.addItem(entry => entry.setTitle(item.remoteSha ? "Compare with live version" : "Preview")
 				.setIcon(item.remoteSha ? "git-compare" : "eye").onClick(() => this.preview(item)));
 			menu.showAtMouseEvent(event);
@@ -1107,12 +1203,17 @@ export class PublishChangesModal extends PublishScreen {
 		this.render();
 	}
 
-	private async publish(items: readonly DiffItem[], repo: RepoSettings, remote: RemoteContent, key: string, manual: ReadonlySet<string>): Promise<void> {
+	private async publish(
+		items: readonly DiffItem[], repo: RepoSettings, remote: RemoteContent, key: string,
+		manual: ReadonlySet<string>, configuration: typeof this.configChanges,
+	): Promise<void> {
 		if (this.phase !== "review" || this.destroyed) return;
 		this.phase = "publishing";
 		this.error = "";
 		const removals = items.filter(item => isRemovalBucket(item.bucket)).length;
-		const uploads = { done: 0, total: items.length - removals };
+		const pendingKey = siteKey(repo);
+		const pending = this.plugin.settings.pendingSites?.[pendingKey];
+		const uploads = { done: 0, total: items.length - removals + (configuration ? configuration.upserts.length - 1 : 0) };
 		this.uploads = uploads;
 		const sizes = items.filter(item => !isRemovalBucket(item.bucket))
 			.map(item => this.app.vault.getFileByPath(item.path)?.stat.size ?? 0);
@@ -1134,11 +1235,18 @@ export class PublishChangesModal extends PublishScreen {
 			const upserts: Array<{
 				repoPath: string;
 				size: number;
+				executable?: boolean;
 				read: () => Promise<Uint8Array>;
 			}> = [];
 			const deletions: string[] = [];
 			for (const item of items) {
 				const path = item.path;
+				if (path === CONFIG_PATH && configuration) {
+					for (const file of configuration.upserts) {
+						upserts.push({ repoPath: file.repoPath, executable: file.executable, size: file.bytes.length, read: async () => file.bytes });
+					}
+					continue;
+				}
 				if (isRemovalBucket(item.bucket)) {
 					deletions.push(destination(repo.contentFolder, path));
 					continue;
@@ -1186,8 +1294,17 @@ export class PublishChangesModal extends PublishScreen {
 			});
 			this.plugin.log.add("publish saved");
 			this.commitSha = result.commitSha;
-			const pending = this.plugin.settings.pendingHome;
-			if (this.plugin.settings.firstPublish || pending?.some(path => items.some(item => item.path === path))) {
+			if (configuration && pending && this.plugin.settings.pendingSites?.[pendingKey] === pending) {
+				delete this.plugin.settings.pendingSites[pendingKey];
+				if (pending.themePreset) (this.plugin.settings.themePresets ??= {})[pendingKey] = pending.themePreset;
+				const config = readConfigValues(configuration.text);
+				if (config && siteKey(this.plugin.settings.repo) === pendingKey) {
+					this.plugin.settings.siteCache = { pageTitle: config.pageTitle, baseUrl: config.baseUrl };
+				}
+				await this.plugin.saveSettings();
+			}
+			const pendingHome = this.plugin.settings.pendingHome;
+			if (this.plugin.settings.firstPublish || pendingHome?.some(path => items.some(item => item.path === path))) {
 				this.plugin.settings.pendingHome = [];
 				this.plugin.settings.firstPublish = false;
 				void this.plugin.saveSettings();

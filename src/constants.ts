@@ -18,7 +18,6 @@ export const DEFAULT_BRANCH = "main";
 export const DEFAULT_CONTENT_FOLDER = "content";
 export const DEFAULT_COMMIT_MESSAGE = "Publish notes";
 export const DEFAULT_PAGE_TITLE = "Glint";
-export const CONFIG_COMMIT_MESSAGE = "Update site settings";
 export const CONFIG_PATH = "glint.config.yaml";
 export const WORKFLOW_PATH = ".github/workflows/deploy.yml";
 export const BUILD_SCRIPT_PATH = "scripts/build-site.sh";

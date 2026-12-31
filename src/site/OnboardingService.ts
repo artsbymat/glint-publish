@@ -7,7 +7,6 @@ import {
 	VERSION_PATH,
 	readConfigValues,
 	setupFiles,
-	updateConfigText,
 } from "./GlintProject";
 import { HOME, inspectNote, ROOT } from "./Homepage";
 import { gitBlobSha } from "../publish/BlobHash";
@@ -26,7 +25,6 @@ export interface SetupRequest {
 	contentFolder: string;
 	pageTitle: string;
 	baseUrl: string;
-	disableExplicitPublish: boolean;
 	configDir?: string;
 	/** Published later, together with the files the user chooses. */
 	homepage: { path: string; text: string };
@@ -150,9 +148,9 @@ export class OnboardingService {
 			throw new Error(`${CONFIG_PATH} is not valid YAML. Fix it in the repository, then try again.`);
 		}
 		const { path, text } = request.homepage;
-		if (existingConfig?.explicitPublish && !request.disableExplicitPublish) {
+		if (existingConfig?.explicitPublish) {
 			if (inspectNote(text).fields.publish !== true) {
-				throw new Error("Your homepage is hidden on this site. Turn on “Show every note I publish”, or add publish: true to it.");
+				throw new Error("Your homepage is hidden on this site. Add publish: true to it.");
 			}
 			warnings.push(
 				"This site shows only notes marked publish: true.",
@@ -162,19 +160,8 @@ export class OnboardingService {
 		const upserts: PublishUpsert[] = [];
 		const createdFiles: string[] = initialized ? [".gitignore"] : [];
 
-		if (remote.config && existingConfig?.explicitPublish && request.disableExplicitPublish) {
-			upserts.push({
-				repoPath: CONFIG_PATH,
-				bytes: new TextEncoder().encode(
-					updateConfigText(remote.config.text, {
-						disableExplicitPublish: true,
-					}),
-				),
-			});
-		}
-
 		for (const file of setupFiles(
-			{ pageTitle: request.pageTitle, baseUrl: request.baseUrl, explicitPublish: false },
+			{ pageTitle: request.pageTitle, baseUrl: request.baseUrl, explicitPublish: true },
 			request.branch,
 			request.contentFolder,
 			request.configDir,

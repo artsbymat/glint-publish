@@ -19,6 +19,7 @@ export interface RemoteContent {
 	config: ConfigSnapshot | null;
 	repoPaths: Set<string>;
 	buildFiles: Map<string, string>;
+	themeFiles?: Map<string, string>;
 }
 
 export class RemoteTreeError extends Error {}
@@ -45,11 +46,13 @@ export async function fetchRemoteContent(
 	}
 	const files = new Map<string, RemoteFile>();
 	const repoPaths = new Set<string>();
+	const themeFiles = new Map<string, string>();
 	const buildFiles = new Map<string, string>();
 	let configEntry: { sha: string } | null = null;
 	for (const entry of tree.tree) {
 		if (entry.type !== "blob") continue;
 		repoPaths.add(entry.path);
+		if (/^themes\/[^/]+\/theme\.yaml$/.test(entry.path)) themeFiles.set(entry.path, entry.sha);
 		if (entry.path === BUILD_SCRIPT_PATH || entry.path === WORKFLOW_PATH || entry.path === VERSION_PATH) {
 			buildFiles.set(entry.path, entry.sha);
 		}
@@ -75,7 +78,7 @@ export async function fetchRemoteContent(
 			text: readBlobText(blob),
 		};
 	}
-	return { baseCommitSha, baseTreeSha, files, config, repoPaths, buildFiles };
+	return { baseCommitSha, baseTreeSha, files, config, repoPaths, buildFiles, themeFiles };
 }
 
 export function readBlobText(blob: GitHubBlob): string {

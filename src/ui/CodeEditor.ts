@@ -2,6 +2,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { cssLanguage } from "@codemirror/lang-css";
 import { javascriptLanguage } from "@codemirror/lang-javascript";
+import { yamlLanguage } from "@codemirror/lang-yaml";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
@@ -17,6 +18,17 @@ const colors = HighlightStyle.define([
 	{ tag: tags.operator, color: "var(--code-operator)" },
 ]);
 
+const yamlColors = HighlightStyle.define([
+	{ tag: tags.content, color: "var(--code-string)" },
+], { scope: yamlLanguage });
+
+const languages = new Map([
+	["css", cssLanguage],
+	["js", javascriptLanguage],
+	["yaml", yamlLanguage],
+	["yml", yamlLanguage],
+]);
+
 export function createCodeEditor(parent: HTMLElement, path: string, doc: string): EditorView {
 	// Tab is left to the browser, so keyboard users can still reach the buttons.
 	return new EditorView({
@@ -29,8 +41,9 @@ export function createCodeEditor(parent: HTMLElement, path: string, doc: string)
 			history(),
 			indentOnInput(),
 			bracketMatching(),
-			path.endsWith(".css") ? cssLanguage : javascriptLanguage,
+			languages.get(path.slice(path.lastIndexOf(".") + 1)) ?? [],
 			syntaxHighlighting(colors),
+			syntaxHighlighting(yamlColors),
 			keymap.of([...defaultKeymap, ...historyKeymap]),
 			EditorView.lineWrapping,
 			EditorView.contentAttributes.of({ "aria-label": path }),

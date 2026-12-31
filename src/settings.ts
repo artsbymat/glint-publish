@@ -22,12 +22,29 @@ export interface SiteCache {
 	baseUrl?: string;
 }
 
+export interface PendingSite {
+	configDraft?: { base: string; text: string };
+	pageTitle?: string;
+	baseUrl?: string;
+	features?: Record<string, boolean>;
+	themeName?: string;
+	customTheme?: string;
+	themePreset?: string;
+	upgrade?: string;
+}
+
+export function siteKey(repo: RepoSettings): string {
+	return JSON.stringify([repo.owner, repo.name, repo.branch]);
+}
+
 export interface GlintPublishSettings {
 	schemaVersion: number;
 	repo: RepoSettings;
 	filters: FilterSettings;
 	user?: CachedUser;
 	siteCache?: SiteCache;
+	pendingSites?: Record<string, PendingSite>;
+	themePresets?: Record<string, string>;
 	homepage?: { path: string; previous: string | null };
 	pendingHome?: string[];
 	/** Setup is saved, but the site stays offline until the first publish. */
@@ -48,6 +65,8 @@ export function normalizeSettings(raw: unknown): GlintPublishSettings {
 		typeof data.filters === "object" && data.filters !== null ? data.filters : {};
 	return {
 		schemaVersion: 1,
+		pendingSites: data.pendingSites,
+		themePresets: data.themePresets,
 		homepage: typeof data.homepage?.path === "string" ? {
 			path: data.homepage.path,
 			previous: typeof data.homepage.previous === "string" ? data.homepage.previous : null,

@@ -1,3 +1,4 @@
+import { inspectNote } from "../site/Homepage";
 import { chooseHome, confirmHome, homeStatus, initialHome } from "./StartHere";
 import { App, Modal, Notice, setIcon } from "obsidian";
 import type GlintPublishPlugin from "../main";
@@ -8,7 +9,7 @@ import { LoadedConfig } from "../site/SiteSettingsService";
 import { ignorePatternFolders } from "../site/GlintProject";
 import { SetupResult } from "../site/OnboardingService";
 import { BuildState } from "../publish/BuildStatus";
-import { clearSession, normalizeFolder, syncExcludedFolders } from "../settings";
+import { clearSession, normalizeFolder, siteKey, syncExcludedFolders } from "../settings";
 import { defaultBaseUrl, normalizeBaseUrl } from "../utils/paths";
 import { createButton, openExternal } from "./kit";
 
@@ -444,7 +445,7 @@ export class OnboardingModal extends Modal {
 		checkbox.onchange = () => { this.disableExplicitPublish = checkbox.checked; };
 		const text = label.createDiv({ cls: "glint-radio-text" });
 		text.createSpan({ cls: "glint-radio-label", text: "Show every note I publish" });
-		text.createSpan({ cls: "glint-radio-hint", text: "When off, only notes marked publish: true are shown." });
+		text.createSpan({ cls: "glint-radio-hint", text: "Apply this setting during your next publish." });
 	}
 
 	private renderHomepage(el: HTMLElement): void {
@@ -670,15 +671,17 @@ export class OnboardingModal extends Modal {
 				this.branch = repo?.default_branch || "main";
 			}
 			if (!repo) throw new Error("Choose a repository first.");
+			const preparedHome = this.config?.exists && !this.config.explicitPublish ? homepage : {
+				...homepage, text: inspectNote(homepage.text).markForPublish(),
+			};
 			const result = await this.plugin.onboarding.setup({
-				homepage,
+				homepage: preparedHome,
 				confirmReplacement: message => confirmHome(this.app, message, "Replace files on GitHub"),
 				repo,
 				branch: this.branch,
 				contentFolder: this.contentFolder,
 				pageTitle,
 				baseUrl,
-				disableExplicitPublish: this.disableExplicitPublish,
 				configDir: this.app.vault.configDir,
 			});
 			this.plugin.log.add("setup saved", {
@@ -686,7 +689,7 @@ export class OnboardingModal extends Modal {
 			});
 			this.plugin.settings.homepage = { path, previous: homepage.previous };
 			try {
-				await homepage.save(homepage.before, homepage.text);
+				await homepage.save(homepage.before, preparedHome.text);
 			} catch {
 				result.warnings.push(`Setup was saved, but ${path} changed meanwhile. Add permalink: /index to it before you publish again.`);
 			}
@@ -724,6 +727,11 @@ export class OnboardingModal extends Modal {
 			owner: repo.owner.login || this.ownerLogin, name: repo.name, branch: this.branch, contentFolder: this.contentFolder,
 		};
 		settings.siteCache = { pageTitle, baseUrl };
+		if (this.disableExplicitPublish && this.config?.explicitPublish) {
+			const pending = settings.pendingSites ??= {};
+			const key = siteKey(settings.repo);
+			pending[key] = { ...pending[key], features: { ...pending[key]?.features, "explicit-publish": false } };
+		}
 		try {
 			const config = await this.plugin.siteSettings.load(settings.repo);
 			if (config.exists) {

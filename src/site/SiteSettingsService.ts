@@ -1,15 +1,16 @@
+import { parseDocument } from "yaml";
 import { GitHubApi } from "../github/GitHubApi";
-import { BUILD_SCRIPT_PATH, CONFIG_PATH, CONFIG_COMMIT_MESSAGE, WORKFLOW_PATH } from "../constants";
-import { commitFiles } from "../publish/Publisher";
+import { BUILD_SCRIPT_PATH, CONFIG_PATH, WORKFLOW_PATH } from "../constants";
 import { SITE_FEATURES, supportsFeature } from "./SiteFeatures";
 import { fetchRemoteContent, readBlobText, RemoteContent } from "./RemoteTree";
 import {
 	buildDeployWorkflow, buildSiteScript, VERSION_PATH,
-	readConfigFeatures, readConfigValues, updateConfigText,
+	readConfigFeatures, readConfigValues, pendingConfigText,
 } from "./GlintProject";
-import { RepoSettings } from "../settings";
+import { PendingSite, RepoSettings } from "../settings";
 
 export interface LoadedConfig {
+	themeName?: string;
 	pageTitle: string;
 	baseUrl: string;
 	explicitPublish: boolean;
@@ -47,14 +48,24 @@ export class SiteSettingsService {
 			throw new Error(`${CONFIG_PATH} is not valid YAML. Fix it in the repository, then reload.`);
 		}
 		const version = withVersion ? await this.readVersion(repo, remote) : null;
-		return { ...values, exists: true, version, features: readConfigFeatures(remote.config.text, version) };
+		return { ...values, themeName: configThemeName(remote.config.text), exists: true, version, features: readConfigFeatures(remote.config.text, version) };
 	}
 
 	/** What a local build needs to match the live one. */
-	async loadBuild(repo: RepoSettings): Promise<{ config: string; version: string | null }> {
+	async loadBuild(repo: RepoSettings): Promise<{ config: string; version: string | null; loadTheme: (name: string) => Promise<string | undefined> }> {
 		const remote = await fetchRemoteContent(this.api, repo.owner, repo.name, repo.branch, repo.contentFolder);
 		if (!remote.config) throw new Error(`No ${CONFIG_PATH} found in this repository.`);
-		return { config: remote.config.text, version: await this.readVersion(repo, remote) };
+		return {
+			config: remote.config.text,
+			version: await this.readVersion(repo, remote),
+			loadTheme: async name => {
+				const path = themePath(name);
+				const sha = remote.themeFiles?.get(path);
+				if (!sha) return;
+				const file = await this.api.getBlob(repo.owner, repo.name, sha);
+				return readBlobText(file);
+			},
+		};
 	}
 
 	private async readBuildFiles(repo: RepoSettings, remote: RemoteContent) {
@@ -77,6 +88,10 @@ export class SiteSettingsService {
 			fetchRemoteContent(this.api, repo.owner, repo.name, repo.branch, repo.contentFolder),
 			this.api.getLatestGlintVersion(),
 		]);
+		return { remote, latestVersion, ...await this.upgradeTarget(repo, remote, latestVersion) };
+	}
+
+	private async upgradeTarget(repo: RepoSettings, remote: RemoteContent, latestVersion: string) {
 		const { script, workflow, pin, version, configuredVersion } = await this.readBuildFiles(repo, remote);
 		const standardScript = version && /^v\d+\.\d+\.\d+$/.test(version) && script === buildSiteScript(pin ? undefined : version);
 		const incremental = workflow === buildDeployWorkflow(repo.branch, repo.contentFolder, true, pin ? undefined : version);
@@ -86,72 +101,49 @@ export class SiteSettingsService {
 		const targetVersion = standardScript && (incremental || legacy)
 			? (newerRelease ? latestVersion : !pin && latestVersion === version ? version : undefined)
 			: undefined;
-		return { migrate: !pin, remote, version, configuredVersion, currentVersion, latestVersion, targetVersion };
+		return { migrate: !pin, version, configuredVersion, currentVersion, targetVersion };
 	}
 
-	async upgradeBuildVersion(repo: RepoSettings, reviewedCommit: string, reviewedVersion: string): Promise<string> {
-		const { remote, migrate, version, targetVersion } = await this.inspectBuildVersion(repo);
-		if (remote.baseCommitSha !== reviewedCommit || targetVersion !== reviewedVersion) {
-			throw new Error("The build configuration or latest release changed. Check for upgrades again.");
-		}
+	async prepareChanges(repo: RepoSettings, remote: RemoteContent, values: PendingSite) {
+		if (!remote.config) throw new Error(`No ${CONFIG_PATH} found in this repository.`);
 		const encode = (text: string) => new TextEncoder().encode(text);
-		const upserts = [
-			...(migrate ? [
-				{ repoPath: WORKFLOW_PATH, bytes: encode(buildDeployWorkflow(repo.branch, repo.contentFolder)) },
-				{ repoPath: BUILD_SCRIPT_PATH, bytes: encode(buildSiteScript()), executable: true },
-			] : []),
-			{ repoPath: VERSION_PATH, bytes: encode(targetVersion + "\n") },
-		];
-		const result = await commitFiles(this.api, {
-			owner: repo.owner,
-			repo: repo.name,
-			branch: repo.branch,
-			baseCommitSha: remote.baseCommitSha,
-			baseTreeSha: remote.baseTreeSha,
-			message: targetVersion !== version ? `Upgrade Glint to ${targetVersion}` : "Migrate Glint version pin",
-			upserts,
-			deletions: [],
-			beforeUpdate: async () => {
-				const branch = await this.api.getBranch(repo.owner, repo.name, repo.branch);
-				if (branch.commit.sha !== reviewedCommit) {
-					throw new Error("The branch changed. Review the Glint upgrade again.");
-				}
-			},
-		});
-		return result.commitSha;
-	}
-
-	async save(
-		repo: RepoSettings,
-		values: { pageTitle?: string; baseUrl?: string; features?: ReadonlyMap<string, boolean> },
-	): Promise<string> {
-		const remote = await fetchRemoteContent(
-			this.api,
-			repo.owner,
-			repo.name,
-			repo.branch,
-			repo.contentFolder,
-		);
-		if (!remote.config) {
-			throw new Error(`No ${CONFIG_PATH} found in this repository.`);
+		const upserts: { repoPath: string; bytes: Uint8Array; executable?: boolean }[] = [];
+		if (values.configDraft && values.configDraft.base !== remote.config.text) {
+			throw new Error("The repository configuration changed. Reopen the configuration editor in Settings.");
 		}
-		const enabled = SITE_FEATURES.filter(feature => feature.since && values.features?.get(feature.key));
-		if (enabled.length) {
-			const version = await this.readVersion(repo, remote);
-			const old = enabled.find(feature => !supportsFeature(feature, version));
+		const features = new Map(Object.entries(values.features ?? {}));
+		const gated = SITE_FEATURES.filter(feature => feature.since && features.has(feature.key));
+		if (gated.length) {
+			const version = values.upgrade ?? await this.readVersion(repo, remote);
+			const old = gated.find(feature => !supportsFeature(feature, version));
 			if (old) throw new Error(`${old.name} needs Glint ${old.since} or later. Upgrade Glint first.`);
 		}
-		const text = updateConfigText(remote.config.text, values);
-		const result = await commitFiles(this.api, {
-			owner: repo.owner,
-			repo: repo.name,
-			branch: repo.branch,
-			baseCommitSha: remote.baseCommitSha,
-			baseTreeSha: remote.baseTreeSha,
-			message: CONFIG_COMMIT_MESSAGE,
-			upserts: [{ repoPath: CONFIG_PATH, bytes: new TextEncoder().encode(text) }],
-			deletions: [],
-		});
-		return result.commitSha;
+		if (values.upgrade) {
+			const build = await this.upgradeTarget(repo, remote, values.upgrade);
+			if (build.targetVersion !== values.upgrade && build.currentVersion !== values.upgrade) {
+				throw new Error("The build files changed. Review the Glint upgrade in Settings.");
+			}
+			if (build.migrate && build.targetVersion === values.upgrade) {
+				upserts.push(
+					{ repoPath: WORKFLOW_PATH, bytes: encode(buildDeployWorkflow(repo.branch, repo.contentFolder)) },
+					{ repoPath: BUILD_SCRIPT_PATH, bytes: encode(buildSiteScript()), executable: true },
+				);
+			}
+			if (build.targetVersion === values.upgrade) upserts.push({ repoPath: VERSION_PATH, bytes: encode(values.upgrade + "\n") });
+		}
+		const text = pendingConfigText(remote.config.text, values);
+		if (values.customTheme && values.themeName) {
+			upserts.push({ repoPath: themePath(values.themeName), bytes: encode(values.customTheme) });
+		}
+		return { text, upserts: [{ repoPath: CONFIG_PATH, bytes: encode(text) }, ...upserts] };
 	}
+}
+
+export function configThemeName(text: string): string {
+	const name = parseDocument(text).getIn(["configuration", "theme", "name"]);
+	return typeof name === "string" && /^[a-zA-Z0-9_-]+$/.test(name) ? name : "default";
+}
+
+export function themePath(name: string): string {
+	return `themes/${name}/theme.yaml`;
 }
