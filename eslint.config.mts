@@ -10,6 +10,7 @@ export default defineConfig(
 		"main.js",
 		"esbuild.config.mjs",
 		"version-bump.mjs",
+		"update-google-fonts.mjs",
 		"*.figcraft",
 		"test",
 	]),

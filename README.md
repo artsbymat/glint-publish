@@ -77,7 +77,11 @@ If an existing repository enables the `explicit-publish` plugin, Glint hides not
 
 ## Site customization
 
-Open **Settings → Glint Publish → Appearance**. Create or edit the files here, or place them directly at the root of your vault. CSS and JavaScript can be hidden in Obsidian’s file explorer.
+Open **Settings → Glint Publish → Appearance → Fonts** to set the font families for your site title, headings, body text and code. Search the bundled Google Fonts catalog and choose a family or **Use default**. For sites configured to use local fonts, enter a family name or leave the field blank to inherit the site default. Save your changes, then select `glint.config.yaml` in **Publish changes**.
+
+Use **Preview** to check the selected fonts on your site before publishing.
+
+You can also create or edit the following files under **Appearance**, or place them directly at the root of your vault. CSS and JavaScript can be hidden in Obsidian’s file explorer.
 
 | Vault file | Repository destination | Purpose |
 | --- | --- | --- |
@@ -161,6 +165,8 @@ git push origin v1.0.0
 ```
 
 The workflow publishes a GitHub release with `main.js`, `manifest.json`, and `styles.css`. It uses the unprefixed version for the release tag so Obsidian can find it.
+
+To refresh the bundled font catalog for a release, set `GOOGLE_FONTS_API_KEY` in your environment and run `npm run update:google-fonts`. Commit the generated catalog with the release changes.
 
 ## License
 

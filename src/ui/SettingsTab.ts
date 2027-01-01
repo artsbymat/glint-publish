@@ -1,3 +1,4 @@
+import { editFonts } from "./FontEditor";
 import { editTheme } from "./ThemeEditor";
 import { CustomizationEditor, renderAsset } from "./Customization";
 import {
@@ -121,7 +122,11 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			{
 				type: "group",
 				heading: "Appearance",
-				items: [{ name: "Theme", render: (setting: Setting) => this.renderTheme(setting) }, ...([
+				items: [{ name: "Theme", render: (setting: Setting) => this.renderTheme(setting) }, {
+					name: "Fonts",
+					desc: "Set the font families for titles, headings, body text and code.",
+					render: (setting: Setting) => this.renderFonts(setting),
+				}, ...([
 					["Custom CSS", "glint.css"], ["Custom JavaScript", "glint.js"], ["Site icon", "glint-icon.png"],
 				] as const).map(([name, path]) => ({
 					name,
@@ -381,6 +386,41 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			if (notify) this.saving = false;
 			this.update();
 		}
+	}
+
+	private renderFonts(setting: Setting): void {
+		const button = createButton(setting.controlEl, "Edit fonts");
+		button.disabled = !this.site || this.saving;
+		button.onclick = async () => {
+			const repo = { ...this.plugin.settings.repo };
+			const key = siteKey(repo);
+			button.disabled = true;
+			try {
+				const { config } = await this.plugin.siteSettings.loadBuild(repo);
+				const pending = this.plugin.settings.pendingSites?.[key];
+				if (pending?.configDraft && pending.configDraft.base !== config) {
+					throw new Error("The repository configuration changed. Reopen the configuration editor in Settings.");
+				}
+				const source = pending ? pendingConfigText(config, pending) : config;
+				validateConfigDraft(source);
+				editFonts(this.app, source, async text => {
+					if (!sameRepo(repo, this.plugin.settings.repo) || this.plugin.settings.pendingSites?.[key] !== pending) {
+						throw new Error("Local settings changed. Reopen the font editor.");
+					}
+					if (text === source) return true;
+					return this.saveSite({
+						configDraft: text === config ? undefined : { base: config, text },
+						pageTitle: undefined,
+						baseUrl: undefined,
+						features: undefined,
+					}, repo);
+				});
+			} catch (error) {
+				new Notice(error instanceof Error ? error.message : String(error));
+			} finally {
+				button.disabled = false;
+			}
+		};
 	}
 
 	private renderTheme(setting: Setting): void {
