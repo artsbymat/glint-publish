@@ -1675,6 +1675,11 @@
 	min-width: 0;
 }
 
+.glint-settings-row .glint-input.glint-input-warning {
+	border-color: var(--color-yellow);
+	background-color: color-mix(in srgb, var(--color-yellow) 10%, var(--background-modifier-form-field));
+}
+
 .setting-item.glint-settings-list-row .setting-item-control {
 	justify-content: flex-start;
 	font-size: var(--font-ui-small);

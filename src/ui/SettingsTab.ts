@@ -22,6 +22,8 @@ import { DebugLogModal } from "./DebugLogModal";
 import { createButton, createIconButton, openExternal } from "./kit";
 
 const FEATURE = "feature:";
+const RECOMMENDED_SITE_TITLE_LENGTH = 16;
+const titleCharacters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export class GlintPublishSettingTab extends PluginSettingTab {
 	private accessStatus = "";
@@ -89,7 +91,6 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 					}] : []),
 					{
 						name: "Site title",
-						desc: this.siteError || "Shown at the top of your site.",
 						render: (setting) => this.renderSiteText(setting, "pageTitle", "Site title"),
 					},
 					{
@@ -106,11 +107,6 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 						},
 					},
 					{
-						name: CONFIG_PATH,
-						desc: "Edit your site configuration and publish it with your other changes.",
-						render: setting => this.renderConfigEditor(setting),
-					},
-					{
 						type: "page",
 						name: "Site features",
 						desc: "Toggle plugins and apply your changes during your next publish.",
@@ -122,7 +118,11 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			{
 				type: "group",
 				heading: "Appearance",
-				items: [{ name: "Theme", render: (setting: Setting) => this.renderTheme(setting) }, {
+				items: [{
+					name: "Theme",
+					desc: "Choose a preset or customize light and dark colors. Save, then select glint.config.yaml in Publish changes.",
+					render: (setting: Setting) => this.renderTheme(setting),
+				}, {
 					name: "Fonts",
 					desc: "Set the font families for titles, headings, body text and code.",
 					render: (setting: Setting) => this.renderFonts(setting),
@@ -186,8 +186,13 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 				items: [{
 					type: "page",
 					name: "Advanced",
-					desc: "Repository, branch, site address and Glint version.",
+					desc: "Site configuration, repository settings and Glint version.",
 					items: [
+						{
+							name: CONFIG_PATH,
+							desc: "Edit your site configuration and publish it with your other changes.",
+							render: setting => this.renderConfigEditor(setting),
+						},
 						{
 							name: "Repository",
 							desc: `${this.plugin.settings.repo.owner}/${this.plugin.settings.repo.name}. Log out to change it.`,
@@ -563,7 +568,17 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 		input.value = current;
 		input.disabled = !this.site || this.saving;
 		const save = createButton(setting.controlEl, "Save");
-		const refresh = (): void => { save.disabled = input.disabled || input.value.trim() === current; };
+		const refresh = (): void => {
+			const value = input.value.trim();
+			save.disabled = input.disabled || value === current;
+			if (key !== "pageTitle") return;
+
+			const tooLong = [...titleCharacters.segment(value)].length > RECOMMENDED_SITE_TITLE_LENGTH;
+			input.classList.toggle("glint-input-warning", tooLong);
+			setting.setDesc(this.siteError || (tooLong
+				? `Use ${RECOMMENDED_SITE_TITLE_LENGTH} characters or fewer for a title that fits more easily.`
+				: "Shown at the top of your site."));
+		};
 		refresh();
 		input.oninput = refresh;
 		save.onclick = async () => {
