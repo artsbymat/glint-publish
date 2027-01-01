@@ -1,4 +1,4 @@
-import { isMap, isSeq, parseDocument, type Document } from "yaml";
+import { isAlias, isMap, isScalar, isSeq, parseDocument, type Document } from "yaml";
 
 export const FONT_ROLES = {
 	title: "Title",
@@ -39,8 +39,14 @@ function fontOverrides(document: Document): (string | number)[] | undefined {
 	return undefined;
 }
 
-function fontName(value: unknown): string {
-	const name = isMap(value) ? value.get("name") : value;
+function fontSpec(document: Document, path: (string | number)[]) {
+	const value = document.getIn(path, true);
+	return isAlias(value) ? value.resolve(document) : value;
+}
+
+function fontName(document: Document, path: (string | number)[]): string {
+	const value = fontSpec(document, path);
+	const name = isMap(value) ? value.get("name") : isScalar(value) ? value.value : value;
 	return typeof name === "string" ? name.trim() : "";
 }
 
@@ -61,8 +67,8 @@ export function readSiteFonts(text: string): SiteFonts {
 function readFonts(document: Document, overrides: (string | number)[] | undefined): SiteFonts {
 	return Object.fromEntries(roles.map(role => [
 		role,
-		(overrides && fontName(document.getIn([...overrides, role]))) ||
-			fontName(document.getIn([...typography, role])),
+		(overrides && fontName(document, [...overrides, role])) ||
+			fontName(document, [...typography, role]),
 	])) as SiteFonts;
 }
 
@@ -81,8 +87,17 @@ export function updateSiteFonts(text: string, fonts: SiteFonts): string {
 			if (overridePath) document.deleteIn(overridePath);
 			document.deleteIn(themePath);
 		} else {
-			const path = overridePath && fontName(document.getIn(overridePath)) ? overridePath : themePath;
-			document.setIn(isMap(document.getIn(path)) ? [...path, "name"] : path, name);
+			const path = overridePath && fontName(document, overridePath) ? overridePath : themePath;
+			const raw = document.getIn(path, true);
+			const spec = fontSpec(document, path);
+			if (isAlias(raw) && isMap(spec)) {
+				const copy = spec.clone();
+				delete copy.anchor;
+				copy.set("name", name);
+				document.setIn(path, copy);
+			} else {
+				document.setIn(isMap(raw) ? [...path, "name"] : path, name);
+			}
 		}
 	}
 	return changed ? document.toString() : text;

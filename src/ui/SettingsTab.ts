@@ -14,7 +14,7 @@ import { BUILD_SCRIPT_PATH, CONFIG_PATH, DEFAULT_PAGE_TITLE, GITHUB_WEB, GLINT_A
 import { normalizeFolder, PendingSite, RepoSettings, siteKey } from "../settings";
 import { SITE_FEATURES, supportsFeature } from "../site/SiteFeatures";
 import { configThemeName, type LoadedConfig } from "../site/SiteSettingsService";
-import { pendingConfigText, readConfigFeatures, readConfigValues, validateConfigDraft } from "../site/GlintProject";
+import { assertCurrentConfigDraft, pendingConfigText, readConfigFeatures, readConfigValues, validateConfigDraft } from "../site/GlintProject";
 import { normalizeBaseUrl } from "../utils/paths";
 import { FilterModal } from "./FilterModal";
 import { changeHome, chooseHome, homeStatus } from "./StartHere";
@@ -403,9 +403,7 @@ export class GlintPublishSettingTab extends PluginSettingTab {
 			try {
 				const { config } = await this.plugin.siteSettings.loadBuild(repo);
 				const pending = this.plugin.settings.pendingSites?.[key];
-				if (pending?.configDraft && pending.configDraft.base !== config) {
-					throw new Error("The repository configuration changed. Reopen the configuration editor in Settings.");
-				}
+				assertCurrentConfigDraft(config, pending);
 				const source = pending ? pendingConfigText(config, pending) : config;
 				validateConfigDraft(source);
 				editFonts(this.app, source, async text => {

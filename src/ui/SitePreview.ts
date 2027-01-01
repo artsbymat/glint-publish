@@ -2,7 +2,7 @@ import { ConfirmationModal, FileSystemAdapter, Menu, Notice } from "obsidian";
 import type GlintPublishPlugin from "../main";
 import { siteKey } from "../settings";
 import { configThemeName } from "../site/SiteSettingsService";
-import { buildPreviewConfig, pendingConfigText } from "../site/GlintProject";
+import { assertCurrentConfigDraft, buildPreviewConfig, pendingConfigText } from "../site/GlintProject";
 import type { RunningPreview } from "../site/LocalGlint";
 import { StatusBarView } from "./StatusBar";
 import { openExternal } from "./kit";
@@ -23,13 +23,13 @@ export class SitePreview {
 
 	async open(): Promise<void> {
 		const settings = this.plugin.settings;
-		const configKey = JSON.stringify([settings.repo, settings.pendingSites?.[siteKey(settings.repo)], settings.siteCache, settings.filters.excluded]);
-		if (this.running) {
-			if (this.configKey === configKey) {
-				openExternal(this.running.url);
-				return;
-			}
-			this.stop();
+		const pending = settings.pendingSites?.[siteKey(settings.repo)];
+		const configKey = JSON.stringify([settings.repo, pending, settings.siteCache, settings.filters.excluded]);
+		if (this.running && this.configKey !== configKey) this.stop();
+		const runningPreview = this.running;
+		if (runningPreview && !pending?.configDraft) {
+			openExternal(runningPreview.url);
+			return;
 		}
 		if (this.abort) {
 			new Notice("The preview is still being built.");
@@ -44,9 +44,16 @@ export class SitePreview {
 		if (!(adapter instanceof FileSystemAdapter)) return;
 		const abort = this.abort = new AbortController();
 		this.changed();
+		let repositoryConfig: string | undefined;
 		try {
 			const site = await siteSettings.loadBuild(settings.repo);
-			const pending = settings.pendingSites?.[siteKey(settings.repo)];
+			abort.signal.throwIfAborted();
+			repositoryConfig = site.config;
+			assertCurrentConfigDraft(repositoryConfig, pending);
+			if (runningPreview && this.running === runningPreview) {
+				openExternal(runningPreview.url);
+				return;
+			}
 			const config = pending ? pendingConfigText(site.config, pending) : site.config;
 			const themeName = configThemeName(config);
 			const theme = pending?.customTheme ?? await site.loadTheme(themeName);
@@ -84,6 +91,7 @@ export class SitePreview {
 			openExternal(running.url);
 		} catch (error) {
 			if (abort.signal.aborted) return;
+			if (runningPreview && this.running === runningPreview && repositoryConfig !== undefined) this.stop();
 			log.error("site preview failed", error);
 			new Notice(error instanceof Error ? error.message : String(error));
 		} finally {

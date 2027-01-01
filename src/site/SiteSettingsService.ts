@@ -5,7 +5,7 @@ import { SITE_FEATURES, supportsFeature } from "./SiteFeatures";
 import { fetchRemoteContent, readBlobText, RemoteContent } from "./RemoteTree";
 import {
 	buildDeployWorkflow, buildSiteScript, VERSION_PATH,
-	readConfigFeatures, readConfigValues, pendingConfigText,
+	readConfigFeatures, readConfigValues, pendingConfigText, assertCurrentConfigDraft,
 } from "./GlintProject";
 import { PendingSite, RepoSettings } from "../settings";
 
@@ -108,9 +108,7 @@ export class SiteSettingsService {
 		if (!remote.config) throw new Error(`No ${CONFIG_PATH} found in this repository.`);
 		const encode = (text: string) => new TextEncoder().encode(text);
 		const upserts: { repoPath: string; bytes: Uint8Array; executable?: boolean }[] = [];
-		if (values.configDraft && values.configDraft.base !== remote.config.text) {
-			throw new Error("The repository configuration changed. Reopen the configuration editor in Settings.");
-		}
+		assertCurrentConfigDraft(remote.config.text, values);
 		const features = new Map(Object.entries(values.features ?? {}));
 		const gated = SITE_FEATURES.filter(feature => feature.since && features.has(feature.key));
 		if (gated.length) {

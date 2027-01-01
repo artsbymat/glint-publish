@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { buildPhaseLabel, failedBuildStep, mapRun } from "../src/publish/BuildStatus";
-import { GitHubWorkflowRun } from "../src/github/GitHubApi";
+import { describe, expect, it, vi } from "vitest";
+import { BuildWatcher, buildPhaseLabel, failedBuildStep, mapRun } from "../src/publish/BuildStatus";
+import type { GitHubApi, GitHubWorkflowRun } from "../src/github/GitHubApi";
 
 function run(overrides: Partial<GitHubWorkflowRun>): GitHubWorkflowRun {
 	return {
@@ -44,5 +44,31 @@ describe("failed build step", () => {
 	it("hides custom step names", () => {
 		expect(failedBuildStep(jobs("Upload to jane.example"))).toBe("a custom step");
 		expect(failedBuildStep([])).toBe("an unknown step");
+	});
+});
+
+describe("build watcher", () => {
+	it("ignores an error from a superseded request", async () => {
+		const timer = vi.fn();
+		vi.stubGlobal("window", { setTimeout: timer, clearTimeout: vi.fn() });
+		try {
+			let fail!: (error: Error) => void;
+			const old = new Promise<never>((_, reject) => { fail = reject; });
+			const listWorkflowRunsForCommit = vi.fn().mockReturnValueOnce(old).mockResolvedValueOnce([
+				run({ head_sha: "new", status: "completed", conclusion: "success" }),
+			]);
+			const watcher = new BuildWatcher({ listWorkflowRunsForCommit } as unknown as GitHubApi);
+			watcher.watch("owner", "repo", "old");
+			watcher.watch("owner", "repo", "new");
+			await Promise.resolve();
+			expect(watcher.current.phase).toBe("success");
+
+			fail(new Error("Old request failed"));
+			await Promise.resolve();
+			expect(watcher.current.phase).toBe("success");
+			expect(timer).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });

@@ -67,11 +67,13 @@ export class BuildWatcher {
 					}
 				}
 			} catch (error) {
+				if (this.stopped || generation !== this.generation) return;
 				this.setState({
 					phase: "waiting",
 					message: `Could not read the workflow run: ${error instanceof Error ? error.message : String(error)}`,
 				});
 			}
+			if (this.stopped || generation !== this.generation) return;
 			if (Date.now() - this.startedAt > GIVE_UP_AFTER) {
 				this.setState({
 					phase: "waiting",

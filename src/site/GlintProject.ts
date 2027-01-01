@@ -272,6 +272,12 @@ export function migrateConfig(text: string): string {
 	return document.toString();
 }
 
+export function assertCurrentConfigDraft(remote: string, pending?: PendingSite): void {
+	if (pending?.configDraft && pending.configDraft.base !== remote) {
+		throw new Error("The repository configuration changed. Reopen the configuration editor in Settings.");
+	}
+}
+
 export function pendingConfigText(remote: string, pending: PendingSite): string {
 	let text = pending.configDraft?.text ?? remote;
 	if (pending.upgrade && pending.upgrade.localeCompare("v0.1.16", "en", { numeric: true }) >= 0) {

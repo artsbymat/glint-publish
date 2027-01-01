@@ -3,6 +3,22 @@ import { parse } from "yaml";
 import { readSiteFonts, updateSiteFonts, usesLocalFonts } from "../src/site/SiteFonts";
 
 describe("site fonts", () => {
+	it("reads aliased font specs and renames a copy with the original weights", () => {
+		const source = `configuration:
+  theme:
+    typography:
+      body: &body {name: Inter, weights: [400, 700], includeItalic: true}
+      header: *body
+`;
+		const fonts = readSiteFonts(source);
+		const updated = updateSiteFonts(source, { ...fonts, header: "Lora" });
+		expect(parse(updated).configuration.theme.typography).toEqual({
+			body: { name: "Inter", weights: [400, 700], includeItalic: true },
+			header: { name: "Lora", weights: [400, 700], includeItalic: true },
+		});
+		expect(fonts.header).toBe("Inter");
+	});
+
 	it("keeps local fonts editable and uses the catalog for self-hosted Google Fonts", () => {
 		const local = "configuration:\n  theme: {fontOrigin: local}\n";
 		expect(usesLocalFonts(local)).toBe(true);
