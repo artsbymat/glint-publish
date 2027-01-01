@@ -20,6 +20,7 @@ class GoogleFontPicker extends FuzzySuggestModal<string> {
 
 export function editFonts(app: App, source: string, save: (text: string) => Promise<boolean>): void {
 	const modal = new Modal(app);
+	modal.modalEl.addClass("glint-settings-dialog");
 	modal.setTitle("Edit fonts");
 	const local = usesLocalFonts(source);
 	const fonts = readSiteFonts(source);

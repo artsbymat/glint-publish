@@ -26,6 +26,7 @@ export function editTheme(
 	save: (values: PendingSite) => Promise<boolean>,
 ): void {
 	const modal = new Modal(app);
+	modal.modalEl.addClass("glint-settings-dialog");
 	modal.setTitle("Edit theme");
 	let choice = isPreset(name) ? name : "custom";
 	let preset: Preset = isPreset(name) ? name : savedPreset && isPreset(savedPreset) ? savedPreset : "default";

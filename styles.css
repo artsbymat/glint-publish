@@ -419,7 +419,10 @@
 	gap: var(--size-4-2, 8px);
 	flex: 0 0 auto;
 	padding-top: var(--size-4-2, 8px);
-	border-top: 1px solid var(--background-modifier-border);
+}
+
+.glint-settings-dialog .setting-item {
+	border-block: 0;
 }
 
 .glint-dialog-footer,
@@ -608,7 +611,6 @@
 .glint-tabs {
 	display: flex;
 	gap: var(--size-2-1, 2px);
-	border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .glint-destination-actions {
@@ -1354,6 +1356,10 @@
 	outline: none;
 }
 
+.glint-asset-editor .cm-editor .cm-content {
+	caret-color: var(--text-normal, currentColor);
+}
+
 .glint-asset-editor .cm-scroller {
 	overflow: auto;
 	font-family: var(--font-monospace);
@@ -1498,7 +1504,6 @@
 	flex: none;
 	gap: var(--size-4-1, 4px);
 	padding: var(--size-4-1, 4px) var(--size-4-2, 8px);
-	border-bottom: 1px solid var(--background-modifier-border);
 }
 
 .glint-preview-modal .glint-preview-modes button.glint-button {

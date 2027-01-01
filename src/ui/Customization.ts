@@ -13,6 +13,7 @@ export class CustomizationEditor extends Modal {
 
 	constructor(app: App, private path: string, private source: string, private saveText: (text: string) => Promise<boolean>) {
 		super(app);
+		this.modalEl.addClass("glint-settings-dialog");
 	}
 
 	onOpen() {
